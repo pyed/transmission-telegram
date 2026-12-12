@@ -29,7 +29,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [ ubuntu-latest, macos-latest, windows-latest ]
-        go-version: [ '1.26.11', '1.27.4' ]
+        go-version: [ '1.26.12', '1.27.5' ]
 
     steps:
     - name: Checkout repository
@@ -47,7 +47,7 @@ jobs:
       run: go mod verify
 
     - name: Check formatting and module tidiness
-      if: matrix.os == 'ubuntu-latest' && matrix.go-version == '1.27.4'
+      if: matrix.os == 'ubuntu-latest' && matrix.go-version == '1.27.5'
       shell: bash
       run: |
         unformatted="$(git ls-files -z '*.go' | xargs -0 gofmt -l)"
@@ -59,7 +59,7 @@ jobs:
       run: go vet ./...
 
     - name: Run static analysis
-      if: matrix.os == 'ubuntu-latest' && matrix.go-version == '1.27.4'
+      if: matrix.os == 'ubuntu-latest' && matrix.go-version == '1.27.5'
       run: go run honnef.co/go/tools/cmd/staticcheck@v0.8.2 ./...
 
     - name: Run unit tests
@@ -87,7 +87,7 @@ jobs:
       run: go test -count=1 ./...
 
     - name: Run race detector
-      if: matrix.os == 'ubuntu-latest' && matrix.go-version == '1.27.4'
+      if: matrix.os == 'ubuntu-latest' && matrix.go-version == '1.27.5'
       run: go test -race ./...
 
     - name: Scan reachable dependencies for vulnerabilities
@@ -134,7 +134,7 @@ jobs:
     - name: Set up Go
       uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
       with:
-        go-version: '1.27.4'
+        go-version: '1.27.5'
 
     - name: Build binary
       env:
@@ -182,7 +182,7 @@ jobs:
     - name: Set up Go
       uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
       with:
-        go-version: '1.27.4'
+        go-version: '1.27.5'
 
     - name: Drive the bot against Transmission
       env:
