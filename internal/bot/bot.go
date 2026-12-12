@@ -164,7 +164,7 @@ func New(ctx context.Context, cfg *config.Config, client *transmission.Transmiss
 	}
 	b.API = api
 
-	me, err := retryStartup(ctx, logger, "getMe", func(ctx context.Context) (*models.User, error) {
+	me, err := retryStartup(ctx, logger, "getMe", func(ctx context.Context) (*models.BotFullInfo, error) {
 		me, err := api.GetMe(ctx)
 		return me, hideToken(err, cfg.BotToken)
 	})
