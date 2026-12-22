@@ -13,12 +13,12 @@ import (
 	"time"
 
 	tgbot "github.com/go-telegram/bot"
-	"github.com/pyed/transmission"
 	"github.com/pyed/transmission-telegram/v2/internal/bot"
 	"github.com/pyed/transmission-telegram/v2/internal/config"
 	"github.com/pyed/transmission-telegram/v2/internal/logfile"
 	"github.com/pyed/transmission-telegram/v2/internal/notify"
 	"github.com/pyed/transmission-telegram/v2/internal/redact"
+	"github.com/pyed/transmission-telegram/v2/internal/rpc"
 	"github.com/pyed/transmission-telegram/v2/internal/service"
 	"github.com/pyed/transmission-telegram/v2/internal/state"
 )
@@ -95,12 +95,12 @@ func run(ctx context.Context, cfg *config.Config, output io.Writer) error {
 	// Initialize Transmission client. The client works without a first
 	// answer, so a Transmission that starts after the bot, as at boot or in
 	// Compose, is no reason to stop; the watcher reports while it is down.
-	client, err := transmission.New(cfg.RPCURL, cfg.Username, cfg.Password)
+	client, err := rpc.New(cfg.RPCURL, cfg.Username, cfg.Password)
 	if client == nil {
 		return errors.New("the Transmission RPC URL (-url or TR_URL) is invalid")
 	}
 	if err != nil {
-		logger.Warn("Transmission is not answering; starting anyway, and commands will work once it does",
+		logger.Warn("Transmission cannot be used yet; starting anyway, and commands will work once it can",
 			"error", redact.Error(err))
 	}
 
@@ -151,7 +151,7 @@ func checkConnections(ctx context.Context, cfg *config.Config, output io.Writer,
 	if err != nil {
 		return fmt.Errorf("telegram, with the bot token: %s", redact.Error(err))
 	}
-	client, err := transmission.New(cfg.RPCURL, cfg.Username, cfg.Password)
+	client, err := rpc.New(cfg.RPCURL, cfg.Username, cfg.Password)
 	if err != nil {
 		return fmt.Errorf("transmission at %s: %s; start it, or correct the settings", redact.URL(cfg.RPCURL), redact.Error(err))
 	}

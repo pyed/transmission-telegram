@@ -20,6 +20,7 @@ named `transmission-telegram`.
 |---|---|
 | `main.go` | Entry point: `run` does what the config asks: print the version, `-install`/`-uninstall`, or run the bot (logger, Transmission client, bot, completion watcher); `checkConnections` tries the settings for `-install` |
 | `internal/redact` | `URL` and `Error` keep credentials and query tokens out of logged URLs and request errors |
+| `internal/rpc` | `New` connects to Transmission as `transmission.New` does, with errors that say what to put right when something else than the RPC answers (401, 403, 421, a web page); use it instead |
 | `internal/config` | Flags, the config file (`-config`, `file.go`) and the environment (`ParseFlags`: flags win over the file, the file over the environment); `Settings`, which `-install` saves; `MasterSlice` (authorized users); `Version` |
 | `internal/service` | `-install`/`-uninstall`: a systemd unit (Linux), launchd job (macOS), or Windows service that runs `-config FILE`; `Run` runs the bot under the Windows service manager. As root for an account (sudo), files in its home are written through `os.Root` (`writeAccountFile`), never following links out. The Windows service, as LocalSystem, runs a copy of the program in `%ProgramData%\transmission-telegram`, owned by the administrators and private to them and the system (`secureServiceDir`), with its settings, state, and logs. Tests use a fake `host` rooted in a temporary directory |
 | `internal/bot/bot.go` | `Bot`, `New` (startup calls to Telegram, retried, errors with the token masked by `hideToken`), `request` (`place`, `withArgs`), `reply`, update dispatch (`dispatch`, `serveChat`, `handleUpdate`), panic recovery, `Background` (main's watcher), `SendHTML`/`OpenButton` for the watcher |
@@ -37,7 +38,7 @@ named `transmission-telegram`.
 | `internal/bot/lists.go`, `info.go`, `session.go`, `settings.go`, `actions.go` | Commands by what they do |
 | `internal/bot/live.go` | Live edits of the head, tail, active, speed and info replies |
 | `internal/notify` | The `Watcher`: checks Transmission every `-watch-interval` and announces completions, outages, new errors and low disk space; `Kinds`, `Chats` and `KindsOf` say which chats and topics (`state.Place`) get what. `-transmission-logfile` is accepted but ignored |
-| `internal/state` | The state file (`-state`/`TT_STATE`): `Data` is everything the bot remembers (last chat and topic, `/notify` choices, sorts, incomplete torrents, menu, status messages, digests); `/notify`, `/status` and `/digest` are kept by `Place`, a chat and topic, written `-100123:45` (`place.go`); a file in which a topic has any of those is saved as format 2, any other as format 1, which 2.2 reads (it ignores `lastTopic`); a deleted topic's entries are removed (`ForgetTopic`); `Store.Update` saves atomically, 0600 |
+| `internal/state` | The state file (`-state`/`TT_STATE`): `Data` is everything the bot remembers (last chat and topic, `/notify` choices, sorts, incomplete torrents and when the newest was added, menu, status messages, digests); `/notify`, `/status` and `/digest` are kept by `Place`, a chat and topic, written `-100123:45` (`place.go`); a file in which a topic has any of those is saved as format 2, any other as format 1, which 2.2 reads (it ignores `lastTopic`); a deleted topic's entries are removed (`ForgetTopic`); `Store.Update` saves atomically, 0600 |
 | `internal/bot/notify.go`, `sorting.go` | `/notify`; each chat's sort order and `b.torrents` |
 | `internal/logfile` | `-logfile`: a 0600 log file moved aside to `FILE.1` at 10 MiB |
 
@@ -129,8 +130,12 @@ linuxserver's Transmission 4.0.6 and 4.1.3 images, pinned by digest.
   sort (stable, ties by ID); don't use the client's global `SetSort`.
 - The watcher knows torrents by info-hash (IDs change when Transmission
   restarts), asks only for `watchFields`, and is tested through `check` with a
-  fake clock and an in-memory `fakeTransmission` (`internal/notify`). Until a
-  chat uses `/notify`, completions and outages go to `state.Data.LastChat`.
+  fake clock and an in-memory `fakeTransmission` (`internal/notify`), which
+  gives only the fields asked for. Until a chat uses `/notify`, completions
+  and outages go to `state.Data.LastChat`. A torrent done when first seen is
+  announced when it was added since the last look and downloaded anything
+  (`finishedUnseen`): small ones finish between two looks. It goes by
+  `addedDate`, never `doneDate`, which Transmission rewrites.
 - Commands that take IDs and then free text (`/move`, `/setlabel`) take the
   leading numbers as IDs and the rest as the text, so folders may have spaces.
 - `/add` options (`d=`, `l=`, `paused`) are parsed by `parseAddOptions`, also
@@ -167,6 +172,17 @@ linuxserver's Transmission 4.0.6 and 4.1.3 images, pinned by digest.
   Alternative-speed times are minutes after midnight, and its day field is a
   bitmask (Sunday 1 … Saturday 64).
 - Labels need RPC version 16 (Transmission 3.00).
+- `doneDate` is not when a torrent was downloaded: 4.x sets it to `addedDate`
+  for one added with its data, and 4.1 also to now when verifying finds one
+  complete, or when it starts with one that has none. `addedDate` stays, and
+  `downloadedEver` is 0 for data that was there already.
+- In 4.x, a torrent has a tracker error only when its one tracker answers with
+  one: never for one of several trackers, or for one that cannot be reached.
+- Every torrent counts as recently active when Transmission starts.
+- Refusals are web pages: 401 for a wrong password, and 403 once there were
+  100 (in 4.x, if set to) until it restarts; 403 for an address not in
+  `rpc-whitelist`; 421 for a host name not in `rpc-host-whitelist`, unless it
+  asks for a password.
 - Completion log lines: 3.x writes `NAME State changed from "Incomplete" to
   "Complete"` at info level, translated, with "Done" when some files are
   skipped. 4.x writes it unquoted at trace level, after a level token, so

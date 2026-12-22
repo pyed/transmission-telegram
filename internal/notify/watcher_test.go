@@ -2,10 +2,12 @@ package notify
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"log/slog"
+	"maps"
 	"slices"
 	"strings"
 	"sync"
@@ -30,35 +32,54 @@ type fakeTransmission struct {
 	calls   []string
 }
 
-func (f *fakeTransmission) copies(keep func(*transmission.Torrent) bool) transmission.Torrents {
+// copies returns copies of the torrents to keep with only the fields asked
+// for, as Transmission does.
+func (f *fakeTransmission) copies(fields []string, keep func(*transmission.Torrent) bool) (transmission.Torrents, error) {
 	var out transmission.Torrents
 	for _, t := range f.torrents {
-		if keep(t) {
-			copied := *t
-			out = append(out, &copied)
+		if !keep(t) {
+			continue
 		}
+		content, err := json.Marshal(t)
+		if err != nil {
+			return nil, err
+		}
+		var values map[string]json.RawMessage
+		if err := json.Unmarshal(content, &values); err != nil {
+			return nil, err
+		}
+		maps.DeleteFunc(values, func(name string, _ json.RawMessage) bool { return !slices.Contains(fields, name) })
+		if content, err = json.Marshal(values); err != nil {
+			return nil, err
+		}
+		copied := new(transmission.Torrent)
+		if err := json.Unmarshal(content, copied); err != nil {
+			return nil, err
+		}
+		out = append(out, copied)
 	}
-	return out
+	return out, nil
 }
 
-func (f *fakeTransmission) GetTorrentsByIDs(_ context.Context, ids []int, _ ...string) (transmission.Torrents, error) {
+func (f *fakeTransmission) GetTorrentsByIDs(_ context.Context, ids []int, fields ...string) (transmission.Torrents, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.calls = append(f.calls, "full")
 	if f.err != nil {
 		return nil, f.err
 	}
-	return f.copies(func(t *transmission.Torrent) bool { return ids == nil || slices.Contains(ids, t.ID) }), nil
+	return f.copies(fields, func(t *transmission.Torrent) bool { return ids == nil || slices.Contains(ids, t.ID) })
 }
 
-func (f *fakeTransmission) GetRecentlyActive(context.Context, ...string) (transmission.Torrents, []int, error) {
+func (f *fakeTransmission) GetRecentlyActive(_ context.Context, fields ...string) (transmission.Torrents, []int, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.calls = append(f.calls, "recent")
 	if f.err != nil {
 		return nil, nil, f.err
 	}
-	return f.copies(func(t *transmission.Torrent) bool { return f.recent == nil || slices.Contains(f.recent, t.ID) }), f.removed, nil
+	torrents, err := f.copies(fields, func(t *transmission.Torrent) bool { return f.recent == nil || slices.Contains(f.recent, t.ID) })
+	return torrents, f.removed, err
 }
 
 func (f *fakeTransmission) GetSession(context.Context) (*transmission.Session, error) {
@@ -236,6 +257,81 @@ func TestCompletionsWhileAwayAreAnnounced(t *testing.T) {
 	texts := again.texts()
 	if len(texts) != 1 || texts[0] != "✅ <b>Finished while the bot was away:</b>\n<code>1</code> Finishes while away" {
 		t.Fatalf("sent %q", texts)
+	}
+}
+
+// downloaded is a torrent added at added that has finished since.
+func downloaded(id int, name string, added time.Time) *transmission.Torrent {
+	t := torrent(id, name, 1)
+	t.Status, t.AddedDate, t.DownloadedEver = transmission.StatusSeeding, added.Unix(), 1_000_000
+	return t
+}
+
+// A small torrent can be added and finish between two looks, so that the
+// watcher never sees it unfinished: it is announced all the same, once, also
+// when Transmission's clock is a little behind. A torrent added with its
+// data already there is not, and neither is an old one that was being
+// verified when the bot started.
+func TestTorrentsFinishingBetweenLooksAreAnnounced(t *testing.T) {
+	verified := downloaded(1, "Verified at the start", time.Date(2026, 9, 1, 0, 0, 0, 0, time.UTC))
+	verified.Status = transmission.StatusChecking
+	wt := newWatcherTest(t, verified)
+	wt.step()
+	wt.transmission.set(func(f *fakeTransmission) {
+		f.torrents[0].Status = transmission.StatusSeeding
+		seeded := downloaded(3, "Data already there", wt.now.Add(time.Second))
+		seeded.DownloadedEver = 0
+		f.torrents = append(f.torrents, downloaded(2, "Small & fast", wt.now.Add(time.Second)), seeded)
+	})
+	wt.step()
+	wt.step()
+	if want := []string{"✅ <b>Finished:</b> <code>2</code> Small &amp; fast"}; !slices.Equal(wt.texts(), want) {
+		t.Fatalf("sent %q, want %q", wt.texts(), want)
+	}
+	if want := []string{"open:2:" + torrent(2, "", 1).HashString[:4]}; !slices.Equal(wt.opened, want) {
+		t.Fatalf("buttons %q, want %q", wt.opened, want)
+	}
+
+	wt.transmission.set(func(f *fakeTransmission) {
+		f.torrents = append(f.torrents, downloaded(4, "By a slow clock", wt.now.Add(-2*time.Minute)))
+	})
+	wt.step()
+	if texts := wt.texts(); len(texts) != 2 || !strings.Contains(texts[1], "By a slow clock") {
+		t.Fatalf("sent %q", texts)
+	}
+}
+
+// Torrents added and finished while the bot was down are announced when it
+// is back, once, unlike those it knew before, however late Transmission
+// says those finished.
+func TestTorrentsAddedAndFinishedWhileAwayAreAnnounced(t *testing.T) {
+	stopped := time.Date(2026, 9, 30, 12, 0, 0, 0, time.UTC)
+	known := downloaded(1, "Known", stopped.Add(-time.Hour))
+	known.DoneDate = stopped.Add(2 * time.Hour).Unix()
+	seeded := downloaded(3, "Data already there", stopped.Add(time.Hour))
+	seeded.DownloadedEver = 0
+	restart := func(store *state.Store, torrents ...*transmission.Torrent) []string {
+		wt := newWatcherTest(t, torrents...)
+		if store != nil {
+			wt.State = store
+		}
+		wt.step()
+		wt.step()
+		return wt.texts()
+	}
+
+	first := newWatcherTest(t, known)
+	first.step()
+	added := downloaded(2, "New", stopped.Add(time.Hour))
+	if got, want := restart(first.State, known, added, seeded), []string{"✅ <b>Finished while the bot was away:</b>\n<code>2</code> New"}; !slices.Equal(got, want) {
+		t.Fatalf("sent %q, want %q", got, want)
+	}
+	if got := restart(first.State, known, added, seeded); len(got) != 0 {
+		t.Fatalf("the next start announced them again: %q", got)
+	}
+	// The first run, or the first after an upgrade, cannot tell old from new.
+	if got := restart(nil, known, added, seeded); len(got) != 0 {
+		t.Fatalf("the first run announced old torrents: %q", got)
 	}
 }
 

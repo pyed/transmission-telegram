@@ -12,6 +12,12 @@ bin/
 # Output of the go coverage tool
 *.out
 
+# What the release workflow writes to its checkout; without this, Go stamps
+# the released programs as built from changed sources (+dirty)
+/build_*/
+/dist/
+/release-notes.md
+
 # Environment and IDE files
 .env
 .env.*

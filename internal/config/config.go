@@ -199,6 +199,20 @@ func ParseFlags(fs *flag.FlagSet, args []string, getenv func(string) string) (*C
 		return cfg, nil
 	}
 
+	// A word that belongs to no flag, such as the false of "-no-live false",
+	// ends the flags: those after it have no effect. The message does not
+	// repeat it: it may be the token.
+	var ignored string
+	if fs.NArg() > 0 {
+		ignored = fmt.Sprintf("argument %d belongs to no flag, so it and those after it are ignored; "+
+			"give a true-or-false flag's value as in -no-live=false", len(args)-fs.NArg()+1)
+		if cfg.Install {
+			return nil, errors.New(ignored)
+		}
+		cfg.Warnings = append(cfg.Warnings, ignored)
+		ignored = "; " + ignored
+	}
+
 	// Settings from elsewhere than an existing config file are for
 	// -install to save there.
 	cfg.RewriteConfig = cfg.ConfigFile == ""
@@ -253,7 +267,7 @@ func ParseFlags(fs *flag.FlagSet, args []string, getenv func(string) string) (*C
 	cfg.BotToken = strings.TrimSpace(cfg.BotToken)
 	cfg.RPCURL = strings.TrimSpace(cfg.RPCURL)
 	if cfg.BotToken == "" {
-		return nil, errors.New("telegram bot token is required (-token, a config file, or TT_BOT_TOKEN)")
+		return nil, errors.New("telegram bot token is required (-token, a config file, or TT_BOT_TOKEN)" + ignored)
 	}
 	// The token goes into every request's URL, where a character such as %
 	// makes the request fail before it is sent, with an error that repeats
@@ -263,7 +277,7 @@ func ParseFlags(fs *flag.FlagSet, args []string, getenv func(string) string) (*C
 			"a token is digits, a colon, and then letters, digits, - and _: copy it again from @BotFather")
 	}
 	if len(cfg.Masters) < 1 {
-		return nil, errors.New("at least one authorized user is required (-master, a config file, or TT_MASTERS); start with -master=1 to have the bot tell you your user ID")
+		return nil, errors.New("at least one authorized user is required (-master, a config file, or TT_MASTERS); start with -master=1 to have the bot tell you your user ID" + ignored)
 	}
 	if cfg.WatchInterval < time.Second {
 		return nil, errors.New("watch-interval must be at least 1s")

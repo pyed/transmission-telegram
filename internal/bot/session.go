@@ -58,12 +58,12 @@ Total running time: <b>%s</b>`,
 		size(stats.CurrentStats.DownloadedBytes),
 		size(stats.CurrentStats.UploadedBytes),
 		shareRatio(stats.CurrentStats.UploadedBytes, stats.CurrentStats.DownloadedBytes),
-		stats.CurrentActiveTime(),
+		duration(stats.CurrentStats.SecondsActive),
 		stats.CumulativeStats.SessionCount,
 		size(stats.CumulativeStats.DownloadedBytes),
 		size(stats.CumulativeStats.UploadedBytes),
 		shareRatio(stats.CumulativeStats.UploadedBytes, stats.CumulativeStats.DownloadedBytes),
-		stats.CumulativeActiveTime(),
+		duration(stats.CumulativeStats.SecondsActive),
 	))
 }
 

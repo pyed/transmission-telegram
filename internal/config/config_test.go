@@ -419,6 +419,36 @@ func TestMalformedTokensAreRefusedWithoutRepeatingThem(t *testing.T) {
 	}
 }
 
+// A word that belongs to no flag ends the flags, so that those after it have
+// no effect: the bot says so, in the error too when one of them was
+// required, without repeating the word, which may be a secret. -install
+// refuses rather than save the wrong settings.
+func TestWordsThatEndTheFlagsAreReported(t *testing.T) {
+	parse := func(args ...string) (*Config, error) {
+		return ParseFlags(flag.NewFlagSet("test", flag.ContinueOnError), args, func(string) string { return "" })
+	}
+	const report = "argument 4 belongs to no flag"
+	cfg, err := parse("-master=1", "-token=1:a", "-no-live", "secret", "-url=http://nas:9091/transmission/rpc")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(cfg.Warnings) != 1 || !strings.Contains(cfg.Warnings[0], report) || strings.Contains(cfg.Warnings[0], "secret") {
+		t.Errorf("warnings = %q", cfg.Warnings)
+	}
+	for _, args := range [][]string{
+		{"-master=1", "-watch-interval=1m", "-no-live", "secret", "-token=1:a"},
+		{"-token=1:a", "-watch-interval=1m", "-no-live", "secret", "-master=1"},
+		{"-install", "-master=1", "-token=1:a", "secret", "-url=http://nas:9091/transmission/rpc"},
+	} {
+		if _, err := parse(args...); err == nil || !strings.Contains(err.Error(), report) || strings.Contains(err.Error(), "secret") {
+			t.Errorf("%q: %v", args, err)
+		}
+	}
+	if cfg, err := parse("-master=1", "-token=1:a", "-no-live=false"); err != nil || len(cfg.Warnings) != 0 {
+		t.Errorf("flags alone: %v, %v", cfg, err)
+	}
+}
+
 // TR_AUTH without a colon used to be ignored without a word.
 func TestTRAuthWithoutAColonIsReported(t *testing.T) {
 	fs := flag.NewFlagSet("test", flag.ContinueOnError)
