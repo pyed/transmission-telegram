@@ -34,7 +34,7 @@ const (
 var digestPeriods = []string{"daily", "weekly", "monthly"}
 
 // digestFields are the torrent fields a digest needs.
-var digestFields = []string{"id", "name", "status", "error", "errorString", "addedDate", "doneDate", "labels"}
+var digestFields = []string{"id", "name", "status", "error", "errorString", "addedDate", "doneDate", "downloadedEver", "labels"}
 
 // digestPeriod is how often d comes: daily, weekly, or monthly.
 func digestPeriod(d state.Digest) string {
@@ -265,7 +265,9 @@ func (b *Bot) buildDigest(ctx context.Context, now time.Time, d state.Digest) (s
 		"",
 	}
 
-	completed := keepTorrents(torrents, func(t *transmission.Torrent) bool { return t.DoneDate >= since.Unix() })
+	// Transmission 4 also calls a torrent done when it is added with its
+	// data already there, which downloads nothing.
+	completed := keepTorrents(torrents, func(t *transmission.Torrent) bool { return t.DoneDate >= since.Unix() && t.DownloadedEver > 0 })
 	added := keepTorrents(torrents, func(t *transmission.Torrent) bool { return t.AddedDate >= since.Unix() })
 	lines = append(lines,
 		fmt.Sprintf("Completed: <b>%d</b>%s", len(completed), labelBreakdown(completed)),

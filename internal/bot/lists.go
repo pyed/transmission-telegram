@@ -55,7 +55,8 @@ func (b *Bot) latest(ctx context.Context, r *request) {
 	}
 }
 
-// search lists the torrents whose names contain the query, ignoring case.
+// search lists the torrents whose names have every word given, ignoring
+// case.
 func (b *Bot) search(ctx context.Context, r *request) {
 	if len(r.args) == 0 {
 		b.reply(ctx, r, "<b>search:</b> needs an argument")
@@ -122,11 +123,14 @@ func (b *Bot) listing(ctx context.Context, chatID int64, command string, args []
 		sortTorrents(torrents, "rev age")
 		return listing{torrents: torrents[:min(n, len(torrents))], none: "No torrents"}, nil
 	case "search":
-		query := strings.Join(args, " ")
-		lowered := strings.ToLower(query)
+		// Each word on its own, since names have dots, dashes, or other words
+		// between them: "some movie" finds Some.Movie.2026.
 		return listing{
-			torrents: keep(func(t *transmission.Torrent) bool { return strings.Contains(strings.ToLower(t.Name), lowered) }),
-			none:     "No torrent names match <b>" + esc(query) + "</b>",
+			torrents: keep(func(t *transmission.Torrent) bool {
+				name := strings.ToLower(t.Name)
+				return !slices.ContainsFunc(args, func(word string) bool { return !strings.Contains(name, strings.ToLower(word)) })
+			}),
+			none: "No torrent names match <b>" + esc(strings.Join(args, " ")) + "</b>",
 		}, nil
 	case "downs":
 		return listing{torrents: hasStatus(transmission.StatusDownloading, transmission.StatusDownloadPending), none: "No downloads"}, nil

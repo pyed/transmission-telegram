@@ -137,7 +137,10 @@ func TestRatioAndETAFormats(t *testing.T) {
 			t.Errorf("ratio(%v) = %q, want %q", value, got, want)
 		}
 	}
-	for seconds, want := range map[int]string{-1: "–", -2: "∞", 90: "1m30s"} {
+	// Hours alone say little of a long time, and a very long one, as at a few
+	// bytes a second, is more nanoseconds than a time.Duration holds.
+	for seconds, want := range map[int64]string{-1: "–", -2: "∞", 90: "1m30s", 86399: "23h59m59s", 86400: "1d 0h",
+		50*86400 + 3*3600 + 59: "50d 3h", 20_000_000_000: "231481d 11h"} {
 		// The library holds Transmission's seconds as a bare time.Duration.
 		if got := eta(time.Duration(seconds)); got != want {
 			t.Errorf("eta(%d) = %q, want %q", seconds, got, want)

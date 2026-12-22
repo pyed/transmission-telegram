@@ -3,6 +3,7 @@ package bot
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
@@ -152,6 +153,36 @@ func TestEveryListCommandHasPages(t *testing.T) {
 	}
 	if first := mustListing(t, b, "latest").torrents; len(first) != 5 {
 		t.Errorf("latest without a count lists %d", len(first))
+	}
+}
+
+// A search finds the names that have every word, in any order and case:
+// release names have dots or dashes for spaces, and other words between.
+func TestSearchFindsNamesWithEveryWord(t *testing.T) {
+	ft := newFakeTelegram(t)
+	fts := newFakeTransmission(t)
+	for i, name := range []string{"Some.Movie.2026.1080p", "some movie extras", "Movie of someone else", "Another-Film"} {
+		fts.torrents = append(fts.torrents, &transmission.Torrent{ID: i + 1, Name: name, HashString: fmt.Sprintf("%040x", i+1)})
+	}
+	client, err := transmission.New(fts.URL+"/transmission/rpc", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	b := newTestBot(t, ft.newBot(t), client)
+	for query, want := range map[string][]int{
+		"some movie":  {1, 2, 3},
+		"MOVIE 2026":  {1},
+		"2026 some":   {1},
+		"another-fil": {4},
+		"movie film":  nil,
+	} {
+		var got []int
+		for _, torrent := range mustListing(t, b, "search", strings.Fields(query)...).torrents {
+			got = append(got, torrent.ID)
+		}
+		if !slices.Equal(got, want) {
+			t.Errorf("/search %s finds %v, want %v", query, got, want)
+		}
 	}
 }
 

@@ -110,6 +110,16 @@ func eta(seconds time.Duration) string {
 	case seconds < 0:
 		return "–"
 	}
+	return duration(seconds)
+}
+
+// duration shows seconds, held as a bare time.Duration, as in 2h5m0s, and
+// from a day on as in 50d 3h.
+func duration(seconds time.Duration) string {
+	const hour, day = 60 * 60, 24 * 60 * 60
+	if seconds >= day {
+		return fmt.Sprintf("%dd %dh", seconds/day, seconds%day/hour)
+	}
 	return (seconds * time.Second).String()
 }
 

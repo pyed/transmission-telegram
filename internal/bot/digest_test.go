@@ -111,12 +111,13 @@ func TestDigestCommand(t *testing.T) {
 
 // digestTorrents are torrents of all sorts, as of 08:30 on 21 October:
 // one done long ago, one added and done since, one added since and not
-// done, and three failing, two with the same error.
+// done, three failing, two with the same error, and one added since with its
+// data already there.
 func digestTorrents(since time.Time) transmission.Torrents {
 	before, after := since.Add(-48*time.Hour).Unix(), since.Unix()
 	return transmission.Torrents{
-		{ID: 1, Name: "Old", Status: transmission.StatusSeeding, AddedDate: before, DoneDate: before},
-		{ID: 2, Name: "Film", Status: transmission.StatusSeeding, Labels: []string{"movies"}, AddedDate: after + 300, DoneDate: after + 900},
+		{ID: 1, Name: "Old", Status: transmission.StatusSeeding, AddedDate: before, DoneDate: before, DownloadedEver: 1000},
+		{ID: 2, Name: "Film", Status: transmission.StatusSeeding, Labels: []string{"movies"}, AddedDate: after + 300, DoneDate: after + 900, DownloadedEver: 1000},
 		{ID: 3, Name: "Show", Status: transmission.StatusDownloading, AddedDate: after + 1200},
 		{ID: 4, Name: "Broken & bad", Status: transmission.StatusStopped, AddedDate: before,
 			Error: transmission.ErrorLocalError, ErrorString: "No data found! <x>"},
@@ -124,6 +125,7 @@ func digestTorrents(since time.Time) transmission.Torrents {
 			Error: transmission.ErrorTrackerError, ErrorString: "Tracker gave HTTP response code 404 (Not Found)"},
 		{ID: 6, Name: "Tracked too", Status: transmission.StatusSeeding, AddedDate: before,
 			Error: transmission.ErrorTrackerError, ErrorString: "Tracker gave HTTP response code 404 (Not Found)"},
+		{ID: 7, Name: "Seeded", Status: transmission.StatusSeeding, AddedDate: after + 600, DoneDate: after + 600},
 	}
 }
 
@@ -153,12 +155,12 @@ func TestDigestIsSentWhenDue(t *testing.T) {
 		"<i>Since Wed 21 Oct 08:30</i>\n" +
 		"\n" +
 		"Completed: <b>1</b> (movies 1)\n" +
-		"Added: <b>2</b> (movies 1, no label 1)\n" +
+		"Added: <b>3</b> (movies 1, no label 2)\n" +
 		"\n" +
 		"Uploaded: <b>3.0 GB</b>\n" +
 		"Downloaded: <b>5.0 GB</b>\n" +
 		"\n" +
-		"Torrents: <b>6</b> (1 downloading, 4 seeding, 1 paused, 3 with errors)\n" +
+		"Torrents: <b>7</b> (1 downloading, 5 seeding, 1 paused, 3 with errors)\n" +
 		"Errors:\n" +
 		"• <i>Tracker gave HTTP response code 404 (Not Found)</i>: 2 torrents\n" +
 		"• <i>No data found! &lt;x&gt;</i>: <code>4</code> Broken &amp; bad\n" +

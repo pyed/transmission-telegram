@@ -42,7 +42,7 @@ func commandTable() []commandSection {
 			{"checking", []string{"ch"}, "", "List torrents being verified", (*Bot).checking},
 			{"errors", []string{"er"}, "", "List torrents with errors, and why", (*Bot).errors},
 			{"latest", []string{"la"}, "[n]", "List the n newest torrents (5)", (*Bot).latest},
-			{"search", []string{"se"}, "<words>", "Find torrents by name", (*Bot).search},
+			{"search", []string{"se"}, "<words>", "Find torrents by words in their names", (*Bot).search},
 			{"labels", nil, "[label|-]", "Count torrents per label, or list a label's torrents", (*Bot).labels},
 			{"queue", []string{"qu"}, "[top|up|down|bottom <id…>]", "Show the download queue, or move torrents in it", (*Bot).queue},
 			{"info", []string{"in"}, "<id…>", "Show torrents' details, with buttons", (*Bot).info},

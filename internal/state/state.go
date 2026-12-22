@@ -42,6 +42,11 @@ type Data struct {
 	// at the watcher's last look, so that torrents finishing while the bot
 	// is down are announced when it is back.
 	Incomplete []string `json:"incomplete,omitempty"`
+	// LastAdded is when the newest torrent the watcher has seen was added,
+	// in Unix seconds by Transmission's clock, so that those added and
+	// finished while the bot is down are announced too. Zero records a
+	// successful check of an empty daemon. Nil means no check was saved.
+	LastAdded *int64 `json:"lastAdded,omitempty"`
 	// Sorts holds each chat's sort order, as /sort takes it: "size" or
 	// "rev size".
 	Sorts map[int64]string `json:"sorts,omitempty"`
@@ -138,11 +143,16 @@ func Load(path string) (*Store, error) {
 	if err != nil {
 		return nil, fmt.Errorf("read the state file: %w", err)
 	}
+	// The format comes first: what a newer one holds may not fit Data, which
+	// would make the file look damaged.
+	var format struct {
+		Version int `json:"version"`
+	}
+	if json.Unmarshal(content, &format) == nil && format.Version > version {
+		return nil, fmt.Errorf("the state file %s is from a newer transmission-telegram (format %d)", path, format.Version)
+	}
 	if err := json.Unmarshal(content, &s.data); err != nil {
 		return nil, fmt.Errorf("the state file %s is damaged (move it aside to start afresh): %w", path, err)
-	}
-	if s.data.Version > version {
-		return nil, fmt.Errorf("the state file %s is from a newer transmission-telegram (format %d)", path, s.data.Version)
 	}
 	return s, nil
 }

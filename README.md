@@ -118,6 +118,10 @@ username = transmission
 password = replace-with-the-password
 ```
 
+### Behind a proxy
+
+Where Telegram is blocked, set the `HTTPS_PROXY` environment variable to an HTTP or SOCKS5 proxy, such as `http://user:password@proxy:3128` or `socks5://proxy:1080`, and the bot reaches Telegram through it. It still connects to Transmission directly, unless Transmission's URL starts with `https://`; then give its host in `NO_PROXY`. A service set up with `-install` needs the variable in its own environment: for systemd, a line `Environment=HTTPS_PROXY=…` under `[Service]` in `systemctl --user edit transmission-telegram`.
+
 ---
 
 ## Using the bot
@@ -189,7 +193,7 @@ In a group with topics, each topic is like a chat of its own. The bot answers in
 | `/checking` | `/ch` | List torrents being verified |
 | `/errors` | `/er` | List torrents with errors, and why |
 | `/latest [n]` | `/la` | List the n newest torrents (5) |
-| `/search <words>` | `/se` | Find torrents by name |
+| `/search <words>` | `/se` | Find torrents by words in their names |
 | `/labels [label\|-]` | — | Count torrents per label, or list a label's torrents |
 | `/queue [top\|up\|down\|bottom <id…>]` | `/qu` | Show the download queue, or move torrents in it |
 | `/info <id…>` | `/in` | Show torrents' details, with buttons |
@@ -248,7 +252,7 @@ paused - List stopped torrents
 checking - List torrents being verified
 errors - List torrents with errors, and why
 latest - List the n newest torrents (5)
-search - Find torrents by name
+search - Find torrents by words in their names
 labels - Count torrents per label, or list a label's torrents
 queue - Show the download queue, or move torrents in it
 info - Show torrents' details, with buttons
@@ -367,6 +371,22 @@ The image runs as user `1000:1000`, so a directory mounted at `/config` must be 
 - Buttons name torrents by ID and info-hash, so an old button never acts on another torrent that came to have its ID. Removing a torrent's data always asks first, `/deldata` included; only `/deldata <id…> confirm`, meant for scripts, deletes at once, so use it carefully.
 
 Please report vulnerabilities according to [SECURITY.md](SECURITY.md), not in a public issue.
+
+---
+
+## Troubleshooting
+
+When Transmission cannot be used, the bot's log and its replies say why:
+
+- **It refused the username or password (HTTP 401)**: they are `rpc-username` and `rpc-password` in Transmission's `settings.json`, or, in the Compose example, `USER` and `PASS`. After many wrong passwords, Transmission may refuse the right one too, until it restarts.
+- **It refused this computer (HTTP 403)**: add the bot's address to `rpc-whitelist`, or turn `rpc-whitelist-enabled` off and have Transmission ask for a password.
+- **It does not accept the host name (HTTP 421)**: add the name to `rpc-host-whitelist`, or have Transmission ask for a password (`rpc-authentication-required`).
+- **A web page answered instead**: the URL must be the RPC's, `http://HOST:9091/transmission/rpc`, not the web interface's. In a browser, the right one says `409: Conflict`.
+- **Connection refused**, in Docker: `localhost` is the bot's own container. Use the Transmission service's name in Compose, or `host.docker.internal` as in the [standalone example](#standalone).
+
+Stop Transmission before you edit its `settings.json`: it writes the file again when it stops.
+
+If the bot does not answer you at all, its log shows the user ID of anyone it ignores; yours must be in `-master`.
 
 ---
 

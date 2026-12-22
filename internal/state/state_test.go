@@ -21,6 +21,7 @@ func TestStateSavesAndReloads(t *testing.T) {
 		data.LastChat = -100123
 		data.Notify = map[Place][]string{{Chat: 111}: {"completed"}, {Chat: 222}: nil}
 		data.Sorts = map[int64]string{111: "rev size"}
+		data.LastAdded = new(int64(1_790_000_000))
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -41,6 +42,7 @@ func TestStateSavesAndReloads(t *testing.T) {
 	}
 	reloaded.Read(func(data *Data) {
 		if data.Version != 1 || data.LastChat != -100123 || data.Sorts[111] != "rev size" ||
+			data.LastAdded == nil || *data.LastAdded != 1_790_000_000 ||
 			len(data.Notify) != 2 || data.Notify[Place{Chat: 111}][0] != "completed" {
 			t.Fatalf("reloaded state = %+v", data)
 		}
@@ -48,19 +50,23 @@ func TestStateSavesAndReloads(t *testing.T) {
 }
 
 // A damaged file, or one from a newer version, is refused rather than
-// silently replaced, which would lose what the bot remembered.
+// silently replaced, which would lose what the bot remembered. A newer one
+// is called that, not damaged, also when it holds what this version cannot
+// read.
 func TestStateRefusesDamagedOrNewerFiles(t *testing.T) {
 	dir := t.TempDir()
-	for name, content := range map[string]string{
-		"damaged.json": `{"version": 1, "sorts": `,
-		"newer.json":   `{"version": 99}`,
+	for _, test := range []struct{ name, content, want string }{
+		{"damaged.json", `{"version": 1, "sorts": `, "is damaged"},
+		{"wrong.json", `{"version": 1, "sorts": "size"}`, "is damaged"},
+		{"newer.json", `{"version": 99}`, "is from a newer transmission-telegram (format 99)"},
+		{"changed.json", `{"version": 99, "sorts": "size"}`, "is from a newer transmission-telegram (format 99)"},
 	} {
-		path := filepath.Join(dir, name)
-		if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+		path := filepath.Join(dir, test.name)
+		if err := os.WriteFile(path, []byte(test.content), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := Load(path); err == nil || !strings.Contains(err.Error(), path) {
-			t.Errorf("%s: Load = %v, want an error naming the file", name, err)
+		if _, err := Load(path); err == nil || !strings.Contains(err.Error(), path+" "+test.want) {
+			t.Errorf("%s: Load = %v, want an error that it %s", test.name, err, test.want)
 		}
 	}
 }

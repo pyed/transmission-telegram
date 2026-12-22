@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -67,7 +68,8 @@ func newFakeTransmission(t *testing.T) *fakeTransmission {
 			Arguments struct {
 				// IDs is a list of torrent IDs, "recently-active", or
 				// absent for every torrent.
-				IDs json.RawMessage `json:"ids"`
+				IDs    json.RawMessage `json:"ids"`
+				Fields []string        `json:"fields"`
 			} `json:"arguments"`
 		}
 		_ = json.Unmarshal(body, &req)
@@ -123,16 +125,9 @@ func newFakeTransmission(t *testing.T) *fakeTransmission {
 				}
 				torrents = asked
 			}
-			_ = json.NewEncoder(w).Encode(struct {
-				Result    string `json:"result"`
-				Arguments struct {
-					Torrents transmission.Torrents `json:"torrents"`
-				} `json:"arguments"`
-			}{
-				Result: "success",
-				Arguments: struct {
-					Torrents transmission.Torrents `json:"torrents"`
-				}{Torrents: torrents},
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"result":    "success",
+				"arguments": map[string]any{"torrents": onlyFields(t, torrents, req.Arguments.Fields)},
 			})
 		default:
 			f.mu.Lock()
@@ -146,6 +141,27 @@ func newFakeTransmission(t *testing.T) *fakeTransmission {
 	}))
 	t.Cleanup(f.Close)
 	return f
+}
+
+// onlyFields is torrents with only the fields asked for, as Transmission
+// answers, so that code that forgets to ask for one fails its test.
+func onlyFields(t *testing.T, torrents transmission.Torrents, fields []string) []map[string]json.RawMessage {
+	filtered := make([]map[string]json.RawMessage, 0, len(torrents))
+	for _, torrent := range torrents {
+		content, err := json.Marshal(torrent)
+		if err != nil {
+			t.Error(err)
+			continue
+		}
+		var values map[string]json.RawMessage
+		if err := json.Unmarshal(content, &values); err != nil {
+			t.Error(err)
+			continue
+		}
+		maps.DeleteFunc(values, func(name string, _ json.RawMessage) bool { return !slices.Contains(fields, name) })
+		filtered = append(filtered, values)
+	}
+	return filtered
 }
 
 // addRequests returns the raw bodies of all torrent-add requests.
