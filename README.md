@@ -142,7 +142,7 @@ Card and file buttons keep working after the bot restarts. Page buttons, and the
 - `l=LABEL` (or `label=`) labels them, and may be given more than once (labels need Transmission 3.00 or newer);
 - `paused` adds them without starting them.
 
-Pasting a link without `/add` also adds it, with the options after it, and so does sending a `.torrent` file, with the options as its caption. A torrent Transmission already has is reported as already added.
+Pasting a link without `/add` also adds it, with the options after it, and so does sending a `.torrent` file, with the options as its caption. In a [group](#groups), a link needs `/add` unless it is a magnet link or its path ends in `.torrent`. A torrent Transmission already has is reported as already added.
 
 ### Speed limits and turtle mode
 
@@ -169,7 +169,14 @@ Send `/notify` in a chat to see what it gets, and `/notify on`, `/notify off`, o
 
 ### Groups
 
-Add the bot to a group to use it there; only masters can, and messages from anyone else are ignored. Commands may carry the bot's name, as in `/list@YourBot`, and commands meant for another bot are ignored. With privacy mode on, as BotFather sets it, the bot sees only commands and replies to its messages, so add links with `/add`.
+Add the bot to a group to use it there; only masters can, and messages from anyone else are ignored. People talk to each other in a group, so the bot acts only on:
+
+- commands with their slash, which may carry the bot's name, as in `/list@YourBot`; commands meant for another bot are ignored;
+- messages that start with a magnet link or a link whose path ends in `.torrent`. The bot adds only those two kinds of links from the message. To add other links, use `/add` or reply to the bot.
+- `.torrent` files;
+- text that replies to one of the bot's messages, where commands may leave out the slash, as in a private chat.
+
+It ignores everything else. With privacy mode on, as BotFather sets it, the bot sees only commands and replies to its messages, so add links with `/add`. It sees every message when it is an admin, which pinning `/status` takes, or with privacy mode off.
 
 In a group with topics, each topic is like a chat of its own. The bot answers in the topic a command or button came from, and `/notify`, `/status`, and `/digest` apply to the topic they are sent in, so that one topic can get completions and another errors and outages. When a topic is deleted, the bot forgets what was set up in it: its notifications stop, rather than going to another topic, and its digest and status message end. A closed topic refuses the bot's messages unless the bot is an admin that can manage topics.
 
@@ -386,9 +393,13 @@ When Transmission cannot be used, the bot's log and its replies say why:
 
 Stop Transmission before you edit its `settings.json`: it writes the file again when it stops.
 
-If the bot does not answer you at all, its log shows the user ID of anyone it ignores; yours must be in `-master`.
+If the bot does not answer you at all, its log shows the user ID of anyone it ignores; yours must be in `-master`. In a group, it takes no notice of a command without its slash; see [Groups](#groups).
 
 ---
+
+## Upgrading from 2.3.0
+
+- **Groups**: the bot no longer takes what people say to each other as commands, or every file as a torrent. In a group, it acts only on commands with their slash, magnet links, links whose path ends in `.torrent`, `.torrent` files, and replies to its messages: send `/list` rather than `list`, and any other link with `/add`. Talking in a group, or adding the bot to it, no longer makes that group the chat notifications go to by default; send `/notify on` there to get them. Private chats work as before.
 
 ## Upgrading to 2.3.0
 

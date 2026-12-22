@@ -77,6 +77,8 @@ type request struct {
 	topic   int
 	args    []string
 	message *models.Message
+	// A bare link in group conversation only authorizes torrent links.
+	torrentLinksOnly bool
 }
 
 // place is where the request's replies go: its chat and topic.
@@ -412,6 +414,20 @@ func (b *Bot) handleUpdate(ctx context.Context, _ *tgbot.Bot, update *models.Upd
 		return
 	}
 
+	fields := strings.Fields(update.Message.Text)
+	if !b.meantForUs(update.Message, fields) {
+		return
+	}
+	// Check the addressee before logging or giving a setup reply.
+	var command, mention string
+	var isLink bool
+	if len(fields) > 0 {
+		command, mention, isLink = normalizeCommand(fields[0])
+		if !b.addressedToUs(mention) {
+			return
+		}
+	}
+
 	username := ""
 	var userID int64
 	if update.Message.From != nil {
@@ -438,16 +454,6 @@ func (b *Bot) handleUpdate(ctx context.Context, _ *tgbot.Bot, update *models.Upd
 		return
 	}
 
-	fields := strings.Fields(update.Message.Text)
-	var command, mention string
-	var isLink bool
-	if len(fields) > 0 {
-		command, mention, isLink = normalizeCommand(fields[0])
-		if !b.addressedToUs(mention) {
-			return
-		}
-	}
-
 	r := &request{chatID: update.Message.Chat.ID, topic: topicOf(update.Message), message: update.Message}
 	b.rememberChat(r.place())
 
@@ -469,6 +475,7 @@ func (b *Bot) handleUpdate(ctx context.Context, _ *tgbot.Bot, update *models.Upd
 
 	if isLink {
 		r.args = fields
+		r.torrentLinksOnly = inGroup(r.message) && !b.repliesToUs(r.message)
 	} else {
 		r.args = fields[1:]
 	}
