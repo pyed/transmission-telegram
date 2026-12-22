@@ -65,6 +65,8 @@ func TestParseFlags_ConfigFileMistakes(t *testing.T) {
 	}{
 		{"colour = blue", `:2: "colour" is not a setting`},
 		{"123456:SECRET-TOKEN", ":2: expected a setting and its value"},
+		{"proxy: http://alice:SECRET=word@proxy:3128", ":2: expected a setting and its value"},
+		{"TT_PROXY = http://alice:SECRET@proxy:3128", `:2: "TT_PROXY" is not a setting`},
 		{"config = other.conf", `:2: "config" is not a setting`},
 		{"version", ":2: expected a setting and its value"},
 		{"url", ":2: url needs a value"},
@@ -99,6 +101,8 @@ func TestParseFlags_ConfigFileOthersCanRead(t *testing.T) {
 		{[]string{"master = 1", "password = p"}, 0o640, true},
 		{[]string{"token = t", "master = 1"}, 0o600, false},
 		{[]string{"master = 1"}, 0o644, false},
+		{[]string{"master = 1", "proxy = socks5://alice:p@proxy:1080"}, 0o644, true},
+		{[]string{"master = 1", "proxy = socks5://proxy:1080"}, 0o644, false},
 	} {
 		path := writeConfig(t, test.lines...)
 		if err := os.Chmod(path, test.mode); err != nil {
