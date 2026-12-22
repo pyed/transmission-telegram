@@ -21,7 +21,7 @@ func TestStateSavesAndReloads(t *testing.T) {
 		data.LastChat = -100123
 		data.Notify = map[Place][]string{{Chat: 111}: {"completed"}, {Chat: 222}: nil}
 		data.Sorts = map[int64]string{111: "rev size"}
-		data.LastAdded = 1_790_000_000
+		data.LastAdded = new(int64(1_790_000_000))
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -41,7 +41,8 @@ func TestStateSavesAndReloads(t *testing.T) {
 		t.Fatal(err)
 	}
 	reloaded.Read(func(data *Data) {
-		if data.Version != 1 || data.LastChat != -100123 || data.Sorts[111] != "rev size" || data.LastAdded != 1_790_000_000 ||
+		if data.Version != 1 || data.LastChat != -100123 || data.Sorts[111] != "rev size" ||
+			data.LastAdded == nil || *data.LastAdded != 1_790_000_000 ||
 			len(data.Notify) != 2 || data.Notify[Place{Chat: 111}][0] != "completed" {
 			t.Fatalf("reloaded state = %+v", data)
 		}
