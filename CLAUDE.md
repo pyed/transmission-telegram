@@ -84,8 +84,10 @@ linuxserver's Transmission 4.0.6 and 4.1.3 images, pinned by digest.
   library's (`WithHTTPClient`), file downloads (`b.telegram`), and the check
   of `-install`. Requests to Transmission use net/http's default transport
   (`internal/rpc`), which must stay as it is: a proxy set there would get them
-  too. Without `-proxy`, `HTTPS_PROXY` applies to both, as net/http has it:
-  read once per process, and never for loopback addresses. Tests use
+  too. Transmission always follows `HTTP_PROXY` or `HTTPS_PROXY` by scheme,
+  with `NO_PROXY` exclusions. Telegram follows `HTTPS_PROXY` and `NO_PROXY`
+  only without an explicit proxy. Go reads these once per process and
+  bypasses environment proxies for loopback addresses. Tests use
   `newTestProxy` (`internal/bot/proxy_test.go`), an HTTP or SOCKS5 proxy that
   alone knows the way to `telegram.invalid`, so that a request past it fails.
 - Replies are HTML. Put everything that is not the bot's own markup (names,

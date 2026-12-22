@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -132,6 +133,44 @@ func TestCheckConnections(t *testing.T) {
 	err = checkConnections(ctx, cfg, &out, tgbot.WithServerURL(fakeTelegram(t, false).URL))
 	if err == nil || !strings.Contains(err.Error(), "Transmission refused the username or password") || strings.Contains(err.Error(), "hunter2") {
 		t.Fatalf("a refused password: %v", err)
+	}
+}
+
+// An explicit Telegram proxy overrides NO_PROXY for Telegram only. The RPC
+// still uses HTTP_PROXY. Start a fresh process because net/http caches the
+// environment the first time it chooses a proxy.
+func TestTelegramProxyPreservesRPCEnvironment(t *testing.T) {
+	const child = "TT_TEST_RPC_PROXY_CHILD"
+	if os.Getenv(child) == "" {
+		exe, err := os.Executable()
+		if err != nil {
+			t.Fatal(err)
+		}
+		cmd := exec.Command(exe, "-test.run=^"+t.Name()+"$")
+		cmd.Env = append(os.Environ(), child+"=1")
+		if output, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("%v: %s", err, output)
+		}
+		return
+	}
+
+	// Each fake answers only its own protocol. Neither .invalid name
+	// resolves, so bypassing a proxy or swapping the two fails the check.
+	telegramProxy, err := url.Parse(fakeTelegram(t, false).URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("HTTP_PROXY", fakeTransmission(t).URL)
+	t.Setenv("NO_PROXY", "telegram.invalid")
+	t.Setenv("REQUEST_METHOD", "")
+	cfg := &config.Config{BotToken: testToken, Proxy: telegramProxy,
+		RPCURL: "http://transmission.invalid:9091/transmission/rpc"}
+	var out bytes.Buffer
+	if err := checkConnections(t.Context(), cfg, &out, tgbot.WithServerURL("http://telegram.invalid")); err != nil {
+		t.Fatal(err)
+	}
+	if got := out.String(); !strings.Contains(got, "@MyBot, Transmission 4.0.6") {
+		t.Fatalf("unexpected connection check: %q", got)
 	}
 }
 

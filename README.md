@@ -121,14 +121,16 @@ password = replace-with-the-password
 
 ### Behind a proxy
 
-Where Telegram is blocked, set `-proxy`, `TT_PROXY`, or `proxy` in the config file to an HTTP or SOCKS5 proxy, such as `http://user:password@proxy:3128` or `socks5://proxy:1080`. The bot then reaches Telegram, and nothing else, through it: it still connects to Transmission directly. `-install` saves the proxy with the other settings.
+Where Telegram is blocked, set `-proxy`, `TT_PROXY`, or `proxy` in the config file to an HTTP or SOCKS5 proxy, such as `http://user:password@proxy:3128` or `socks5://proxy:1080`. This setting applies only to Telegram. `-install` saves it with the other settings.
 
 - The URL starts with `http://`, `socks5://`, or `socks5h://`, or with `https://` for an HTTP proxy that is itself reached over TLS. The proxy also looks up Telegram's address, so it does not matter whether your network can.
 - In the username and password, write characters such as `/`, `#`, `?`, and `%` as `%2F`, `%23`, `%3F`, and `%25`.
 - MTProto proxies, which `tg://proxy` and `t.me/proxy` links are for, work only in Telegram apps.
 - In Docker, `localhost` is the bot's own container. A proxy on the Docker host is at `host.docker.internal`, as in the [standalone example](#standalone).
 
-Without the setting, the bot uses the proxy in the `HTTPS_PROXY` environment variable, if there is one. That one also applies to Transmission when its URL starts with `https://`, unless `NO_PROXY` names its host, and `-install` does not save it. The bot does not read `ALL_PROXY`.
+Without an explicit Telegram proxy, Telegram requests follow `HTTPS_PROXY` and `NO_PROXY`. An explicit Telegram proxy takes precedence over both.
+
+Transmission always follows the environment. An `http://` RPC URL uses `HTTP_PROXY` if set, and an `https://` URL uses `HTTPS_PROXY` if set. To connect directly, include the RPC host in `NO_PROXY` (for example, `NO_PROXY=transmission` in Compose). Localhost and loopback addresses already bypass environment proxies. `-install` does not save these environment variables. The bot does not read `ALL_PROXY`.
 
 ---
 
