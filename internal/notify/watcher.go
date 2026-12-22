@@ -112,10 +112,11 @@ type Watcher struct {
 	ids         map[int]string    // torrent ID to info-hash
 	done        map[string]bool   // info-hash to whether it is done
 	failed      map[string]string // info-hash to the error last seen
-	away        map[string]bool   // not done when the bot last looked, not seen since
+	away        map[string]bool   // possible offline completions awaiting reliable progress
 	saved       []string          // the incomplete torrents as last saved
 	newest      int64             // when the newest torrent seen was added, by Transmission's clock
 	savedNewest int64             // newest as last saved
+	hasBaseline bool              // a previous check was saved, even if it found no torrents
 	lastCheck   time.Time
 	lastFull    time.Time
 
@@ -205,7 +206,10 @@ func (w *Watcher) check(ctx context.Context) {
 		w.away = make(map[string]bool)
 		w.State.Read(func(data *state.Data) {
 			w.saved = slices.Clone(data.Incomplete)
-			w.newest, w.savedNewest = data.LastAdded, data.LastAdded
+			if data.LastAdded != nil {
+				w.newest, w.savedNewest = *data.LastAdded, *data.LastAdded
+				w.hasBaseline = true
+			}
 			for _, hash := range data.Incomplete {
 				w.away[hash] = true
 			}
@@ -226,7 +230,16 @@ func (w *Watcher) check(ctx context.Context) {
 		w.ids[t.ID] = t.HashString
 		w.newest = max(w.newest, t.AddedDate)
 		if t.Status == transmission.StatusChecking || t.Status == transmission.StatusCheckPending {
-			// Progress means nothing until verifying ends.
+			// Progress means nothing until verifying ends. At startup keep
+			// the old completion status so the next check doesn't mistake
+			// a recently announced torrent for a new download.
+			if !w.initialized && !w.away[t.HashString] {
+				if w.finishedUnseen(t, lastLook) {
+					w.away[t.HashString] = true
+				} else {
+					w.done[t.HashString] = true
+				}
+			}
 			continue
 		}
 		isDone := t.MetadataPercentComplete >= 1 && t.PercentDone >= 1
@@ -280,7 +293,7 @@ func (w *Watcher) finishedUnseen(t *transmission.Torrent, lastLook time.Time) bo
 	if w.initialized {
 		return t.AddedDate >= lastLook.Add(-clockDifference).Unix()
 	}
-	return w.savedNewest != 0 && t.AddedDate > w.savedNewest
+	return w.hasBaseline && t.AddedDate > w.savedNewest
 }
 
 // forgetAllBut forgets the torrents not in torrents, which are all there
@@ -383,13 +396,14 @@ func (w *Watcher) saveSeen() {
 	}
 	slices.Sort(incomplete)
 	incomplete = slices.Compact(incomplete)
-	if slices.Equal(incomplete, w.saved) && w.newest == w.savedNewest {
+	if w.hasBaseline && slices.Equal(incomplete, w.saved) && w.newest == w.savedNewest {
 		return
 	}
-	if err := w.State.Update(func(data *state.Data) { data.Incomplete, data.LastAdded = incomplete, w.newest }); err != nil {
+	if err := w.State.Update(func(data *state.Data) { data.Incomplete, data.LastAdded = incomplete, new(w.newest) }); err != nil {
 		w.Logger.Warn("Could not save which torrents are not done", "error", err)
 	}
 	w.saved, w.savedNewest = incomplete, w.newest
+	w.hasBaseline = true
 }
 
 // unanswered counts a failed check, and tells chats once Transmission has

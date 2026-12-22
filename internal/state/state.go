@@ -44,8 +44,9 @@ type Data struct {
 	Incomplete []string `json:"incomplete,omitempty"`
 	// LastAdded is when the newest torrent the watcher has seen was added,
 	// in Unix seconds by Transmission's clock, so that those added and
-	// finished while the bot is down are announced too.
-	LastAdded int64 `json:"lastAdded,omitempty"`
+	// finished while the bot is down are announced too. Zero records a
+	// successful check of an empty daemon. Nil means no check was saved.
+	LastAdded *int64 `json:"lastAdded,omitempty"`
 	// Sorts holds each chat's sort order, as /sort takes it: "size" or
 	// "rev size".
 	Sorts map[int64]string `json:"sorts,omitempty"`
