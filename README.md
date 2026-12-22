@@ -172,7 +172,7 @@ Send `/notify` in a chat to see what it gets, and `/notify on`, `/notify off`, o
 Add the bot to a group to use it there; only masters can, and messages from anyone else are ignored. People talk to each other in a group, so the bot acts only on:
 
 - commands with their slash, which may carry the bot's name, as in `/list@YourBot`; commands meant for another bot are ignored;
-- messages that start with a magnet link, or with a link whose path ends in `.torrent`; any other link needs `/add`;
+- messages that start with a magnet link or a link whose path ends in `.torrent`. The bot adds only those two kinds of links from the message. To add other links, use `/add` or reply to the bot.
 - `.torrent` files;
 - text that replies to one of the bot's messages, where commands may leave out the slash, as in a private chat.
 

@@ -164,12 +164,53 @@ func TestTorrentLinks(t *testing.T) {
 	}
 }
 
+// Only explicit requests can add ordinary links alongside torrent links.
+func TestMixedLinksInGroups(t *testing.T) {
+	const file = "https://example.com/a.torrent"
+	const news = "https://example.com/news"
+	const magnet = "magnet:?xt=urn:btih:abc"
+	const mixed = file + " " + news + " " + magnet + " paused"
+	for _, test := range []struct {
+		name  string
+		chat  models.ChatType
+		text  string
+		reply bool
+		want  []string
+	}{
+		{"group", models.ChatTypeGroup, mixed, false, []string{file, magnet}},
+		{"supergroup", models.ChatTypeSupergroup, mixed, false, []string{file, magnet}},
+		{"command", models.ChatTypeGroup, "/add " + mixed, false, []string{file, news, magnet}},
+		{"reply", models.ChatTypeSupergroup, mixed, true, []string{file, news, magnet}},
+		{"private", models.ChatTypePrivate, mixed, false, []string{file, news, magnet}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			b, _, fts := buttonBot(t)
+			update := message(test.text)
+			update.Message.Chat.Type = test.chat
+			if test.reply {
+				update.Message.ReplyToMessage = &models.Message{From: &models.User{ID: b.API.ID(), IsBot: true}}
+			}
+			b.handleUpdate(context.Background(), nil, update)
+			adds := fts.addRequests()
+			if len(adds) != len(test.want) {
+				t.Fatalf("got %d adds, want %d: %q", len(adds), len(test.want), adds)
+			}
+			for i, link := range test.want {
+				if !strings.Contains(adds[i], link) || !strings.Contains(adds[i], `"paused":true`) {
+					t.Errorf("add %d = %s, want %s paused", i, adds[i], link)
+				}
+			}
+		})
+	}
+}
+
 // Strangers' talk in a group is ignored as a master's is. What they send the
 // bot is logged with their user ID, as the README says, and in setup mode it
 // is answered with it.
 func TestStrangersInAGroup(t *testing.T) {
 	ft := newFakeTelegram(t)
 	b := newTestBot(t, ft.newBot(t), nil)
+	b.username = testBotUsername
 	var logs strings.Builder
 	b.Logger = slog.New(slog.NewTextHandler(&logs, nil))
 	ctx := context.Background()
@@ -184,7 +225,12 @@ func TestStrangersInAGroup(t *testing.T) {
 		if texts := ft.sentTexts(); len(texts) != 0 || logs.Len() != 0 {
 			t.Fatalf("masters %q: talk was answered %q and logged %q", test.masters, texts, logs.String())
 		}
-		b.handleUpdate(ctx, nil, message("/start"))
+		b.handleUpdate(ctx, nil, message("/start@OtherBot"))
+		if texts := ft.sentTexts(); len(texts) != 0 || logs.Len() != 0 {
+			t.Errorf("masters %q: another bot's command was answered %q and logged %q", test.masters, texts, logs.String())
+		}
+		logs.Reset()
+		b.handleUpdate(ctx, nil, message("/start@"+testBotUsername))
 		if !strings.Contains(logs.String(), "user_id=12345") {
 			t.Errorf("masters %q: a stranger's command was logged as %q", test.masters, logs.String())
 		}

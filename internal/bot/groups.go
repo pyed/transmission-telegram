@@ -21,15 +21,18 @@ var slashCommand = regexp.MustCompile(`^/[^/@][^/]*$`)
 // .torrent; any other may be one that people share with each other.
 var torrentLink = regexp.MustCompile(`(?i)^(magnet:|https?://[^/?#]+/[^?#]*\.torrent([?#]|$))`)
 
+func inGroup(message *models.Message) bool {
+	return message.Chat.Type == models.ChatTypeGroup || message.Chat.Type == models.ChatTypeSupergroup
+}
+
 // meantForUs reports whether a message is meant for the bot: in a group, one
 // that starts with a command or a link to a torrent, a torrent file, or text
 // that replies to the bot. A command may still be another bot's, which
 // addressedToUs tells.
-func (b *Bot) meantForUs(message *models.Message) bool {
-	if message.Chat.Type != models.ChatTypeGroup && message.Chat.Type != models.ChatTypeSupergroup {
+func (b *Bot) meantForUs(message *models.Message, words []string) bool {
+	if !inGroup(message) {
 		return true
 	}
-	words := strings.Fields(message.Text)
 	if len(words) == 0 {
 		return isTorrentFile(message.Document)
 	}

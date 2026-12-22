@@ -90,6 +90,9 @@ func (b *Bot) add(ctx context.Context, r *request) {
 	}
 
 	for _, link := range links {
+		if r.torrentLinksOnly && !torrentLink.MatchString(link) {
+			continue
+		}
 		torrent, duplicate, err := b.addTorrent(ctx, transmission.AddTorrentOptions{Filename: &link}, options)
 		if err != nil {
 			b.replyError(ctx, r, "add", err)
