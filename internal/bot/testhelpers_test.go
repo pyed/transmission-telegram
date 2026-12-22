@@ -304,7 +304,8 @@ func message(text string) *models.Update {
 	return messageIn(42, text)
 }
 
-// messageIn is a text message from user 12345 in chatID.
+// messageIn is a text message from user 12345 in chatID, a supergroup, where
+// only what is meant for the bot counts (meantForUs).
 func messageIn(chatID int64, text string) *models.Update {
 	return &models.Update{Message: &models.Message{
 		ID:   1,

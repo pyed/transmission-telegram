@@ -408,7 +408,7 @@ func (b *Bot) handleUpdate(ctx context.Context, _ *tgbot.Bot, update *models.Upd
 		return
 	}
 
-	if update.Message == nil {
+	if update.Message == nil || !b.meantForUs(update.Message) {
 		return
 	}
 
