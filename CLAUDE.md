@@ -21,9 +21,10 @@ named `transmission-telegram`.
 | `main.go` | Entry point: `run` does what the config asks: print the version, `-install`/`-uninstall`, or run the bot (logger, Transmission client, bot, completion watcher); `checkConnections` tries the settings for `-install` |
 | `internal/redact` | `URL` and `Error` keep credentials and query tokens out of logged URLs and request errors |
 | `internal/rpc` | `New` connects to Transmission as `transmission.New` does, with errors that say what to put right when something else than the RPC answers (401, 403, 421, a web page); use it instead |
-| `internal/config` | Flags, the config file (`-config`, `file.go`) and the environment (`ParseFlags`: flags win over the file, the file over the environment); `Settings`, which `-install` saves; `MasterSlice` (authorized users); `Version` |
+| `internal/config` | Flags, the config file (`-config`, `file.go`) and the environment (`ParseFlags`: flags win over the file, the file over the environment); `Settings`, which `-install` saves; `MasterSlice` (authorized users); `Proxy` (`parseProxy`); `Version` |
 | `internal/service` | `-install`/`-uninstall`: a systemd unit (Linux), launchd job (macOS), or Windows service that runs `-config FILE`; `Run` runs the bot under the Windows service manager. As root for an account (sudo), files in its home are written through `os.Root` (`writeAccountFile`), never following links out. The Windows service, as LocalSystem, runs a copy of the program in `%ProgramData%\transmission-telegram`, owned by the administrators and private to them and the system (`secureServiceDir`), with its settings, state, and logs. Tests use a fake `host` rooted in a temporary directory |
 | `internal/bot/bot.go` | `Bot`, `New` (startup calls to Telegram, retried, errors with the token masked by `hideToken`), `request` (`place`, `withArgs`), `reply`, update dispatch (`dispatch`, `serveChat`, `handleUpdate`), panic recovery, `Background` (main's watcher), `SendHTML`/`OpenButton` for the watcher |
+| `internal/bot/proxy.go` | `TelegramClient`: the HTTP client for every request to Telegram, through `-proxy` when it is set; `checkProxyAnswer` words an HTTP proxy's refusal, so that the proxy's own text, which may repeat its login, is never shown |
 | `internal/bot/buttons.go` | The button router (`handleCallbackQuery`): verbs, v2.x `cmd:` buttons (`legacyPress`), `pressedTorrent`, `editPressed`, `answerCallback` |
 | `internal/bot/card.go` | The torrent card: `cardFields`, `cardKeyboard`, actions (`a:`), removal (`y:`/`n:`), `sendCard`, `torrentFingerprint` |
 | `internal/bot/screens.go` | Paged lists: `listing`, `listPage`, `replyList`, `fitNames`/`shorten`, and the `screenStore` of the last 500 list and question messages (`pg:`, `back`) |
@@ -72,12 +73,21 @@ linuxserver's Transmission 4.0.6 and 4.1.3 images, pinned by digest.
 
 - Every handler gets the update's `ctx`, and every RPC and Telegram call takes
   it, so shutdown cancels work in flight.
-- Never log or send the bot token or Transmission credentials. URLs go through
-  `redact.URL` and request errors through `redact.Error`; configuration errors
-  never repeat the URL. Telegram file URLs contain the token, so they are fetched
-  in-process (`downloadTelegramFile`) and their errors are wrapped in
+- Never log or send the bot token, Transmission credentials, or a proxy's
+  login. URLs go through `redact.URL` and request errors through
+  `redact.Error`; configuration errors never repeat the URL. Telegram file
+  URLs contain the token, so they are fetched in-process
+  (`downloadTelegramFile`) and their errors are wrapped in
   `privateDownloadError`. Torrents uploaded in chat reach Transmission as
   metainfo, never as a URL.
+- Every request to Telegram is made by `TelegramClient(cfg.Proxy)`: the
+  library's (`WithHTTPClient`), file downloads (`b.telegram`), and the check
+  of `-install`. Requests to Transmission use net/http's default transport
+  (`internal/rpc`), which must stay as it is: a proxy set there would get them
+  too. Without `-proxy`, `HTTPS_PROXY` applies to both, as net/http has it:
+  read once per process, and never for loopback addresses. Tests use
+  `newTestProxy` (`internal/bot/proxy_test.go`), an HTTP or SOCKS5 proxy that
+  alone knows the way to `telegram.invalid`, so that a request past it fails.
 - Replies are HTML. Put everything that is not the bot's own markup (names,
   paths, errors, what users typed) through `esc`, and keep every tag within one
   line: long replies are split between lines. `TestRepliesAreValidHTMLAndShowNamesExactly`

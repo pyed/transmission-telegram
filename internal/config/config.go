@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"os"
 	"runtime/debug"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -103,6 +104,9 @@ type Config struct {
 	NoLive       bool
 	Interval     time.Duration
 	Duration     int
+	// Proxy is the proxy to reach Telegram through, and may hold a
+	// password. When it is nil, the one in HTTPS_PROXY applies, if any.
+	Proxy *url.URL
 	// StateFile is where the bot keeps what it remembers; the default
 	// location when empty.
 	StateFile string
@@ -173,6 +177,10 @@ func ParseFlags(fs *flag.FlagSet, args []string, getenv func(string) string) (*C
 	fs.StringVar(&cfg.RPCURL, "url", defaultRPCURL, "Transmission RPC URL (env: TR_URL)")
 	fs.StringVar(&cfg.Username, "username", "", "Transmission username (env: TR_AUTH user:password)")
 	fs.StringVar(&cfg.Password, "password", "", "Transmission password (env: TR_AUTH user:password)")
+	// It is checked below: an error from the flag itself would repeat the
+	// URL, password and all.
+	proxy := fs.String("proxy", "", "Proxy to reach Telegram through, such as socks5://user:password@proxy:1080; http, https, socks5, and socks5h "+
+		"proxies work (env: TT_PROXY; default: the one in HTTPS_PROXY, if any)")
 	fs.StringVar(&cfg.LogFile, "logfile", "", "Send logs to a private file, moved aside to FILE.1 at 10 MiB")
 	fs.StringVar(&cfg.TransLogFile, "transmission-logfile", "", "Deprecated and ignored: completion notifications come from Transmission's RPC")
 	fs.BoolVar(&cfg.NoLive, "no-live", false, "Don't edit and update info after sending")
@@ -251,6 +259,7 @@ func ParseFlags(fs *flag.FlagSet, args []string, getenv func(string) string) (*C
 		{"token", "TT_BOT_TOKEN", token},
 		{"master", "TT_MASTERS", getenv("TT_MASTERS")},
 		{"url", "TR_URL", strings.TrimSpace(getenv("TR_URL"))},
+		{"proxy", "TT_PROXY", strings.TrimSpace(getenv("TT_PROXY"))},
 		{"state", "TT_STATE", strings.TrimSpace(getenv("TT_STATE"))},
 		{"username", "TR_AUTH", username},
 		{"password", "TR_AUTH", password},
@@ -290,6 +299,11 @@ func ParseFlags(fs *flag.FlagSet, args []string, getenv func(string) string) (*C
 	if u, err := url.Parse(cfg.RPCURL); err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
 		return nil, errors.New("transmission RPC URL (-url or TR_URL) must be an http:// or https:// URL, such as " + defaultRPCURL)
 	}
+	if rawURL := strings.TrimSpace(*proxy); rawURL != "" {
+		if cfg.Proxy, err = parseProxy(rawURL); err != nil {
+			return nil, err
+		}
+	}
 
 	for i := range cfg.Masters {
 		cfg.Masters[i] = strings.TrimPrefix(strings.TrimSpace(cfg.Masters[i]), "@")
@@ -302,6 +316,35 @@ func ParseFlags(fs *flag.FlagSet, args []string, getenv func(string) string) (*C
 		}
 	})
 	return cfg, nil
+}
+
+// proxySchemes are the kinds of proxy net/http connects through.
+var proxySchemes = []string{"http", "https", "socks5", "socks5h"}
+
+// parseProxy reads a proxy's URL. Its error leaves the URL out: it may hold
+// a password. What follows the port is refused rather than ignored, since a
+// / or # that is not percent-encoded ends the host part early:
+// http://user:12#3@proxy names port 12 of a host called user, and errors
+// would show that much of the password as an address.
+func parseProxy(rawURL string) (*url.URL, error) {
+	u, err := url.Parse(rawURL)
+	if err != nil || !slices.Contains(proxySchemes, u.Scheme) || u.Hostname() == "" || !validPort(u.Port()) ||
+		u.Path != "" && u.Path != "/" || u.RawQuery != "" || u.Fragment != "" {
+		return nil, errors.New("the proxy (-proxy, a config file, or TT_PROXY) must be an http://, https://, socks5://, or socks5h:// URL " +
+			"with nothing after the port, such as socks5://user:password@proxy:1080; characters such as / and # in the username " +
+			"or password must be percent-encoded, as %2F and %23")
+	}
+	return u, nil
+}
+
+// validPort reports whether a URL's port is one to connect to, or empty, for
+// the default one.
+func validPort(port string) bool {
+	if port == "" {
+		return true
+	}
+	number, err := strconv.ParseUint(port, 10, 16)
+	return err == nil && number > 0
 }
 
 // isTokenRune reports whether r may appear in a Telegram bot token, such as

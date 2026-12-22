@@ -279,6 +279,28 @@ func TestInstallWritesTheConfigFileGiven(t *testing.T) {
 	}
 }
 
+// -install saves the proxy, given as a flag or in the environment, for the
+// service, which gets neither, and does not show its login.
+func TestInstallSavesTheProxy(t *testing.T) {
+	const proxy = "socks5://proxy-user:hunter2%40@proxy:1080"
+	for source, cfg := range map[string]*config.Config{
+		"-proxy":   installConfig(t, "-proxy="+proxy),
+		"TT_PROXY": parse(t, []string{"-install", "-token=123:SECRET", "-master=7"}, map[string]string{"TT_PROXY": proxy}),
+	} {
+		ti := newTestInstall(t, "linux", false)
+		if err := ti.host.install(context.Background(), cfg); err != nil {
+			t.Fatal(err)
+		}
+		path := filepath.Join(ti.host.account.configDir, "transmission-telegram", "transmission-telegram.conf")
+		if saved := parse(t, []string{"-config", path}, nil); saved.Proxy == nil || saved.Proxy.String() != proxy {
+			t.Errorf("from %s: the config file gives the proxy %v:\n%s", source, saved.Proxy, readFile(t, path))
+		}
+		if out := ti.out.String() + strings.Join(ti.commands, "\n"); strings.Contains(out, "proxy-user") || strings.Contains(out, "hunter2") {
+			t.Errorf("from %s: -install shows the proxy's login:\n%s", source, out)
+		}
+	}
+}
+
 // A setting the config file cannot hold as it is stops -install.
 func TestInstallRefusesSettingsAConfigFileCannotHold(t *testing.T) {
 	ti := newTestInstall(t, "linux", false)

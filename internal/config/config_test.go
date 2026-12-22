@@ -212,6 +212,7 @@ func TestUsageDoesNotShowValuesFromEnvironment(t *testing.T) {
 		"TT_BOT_TOKEN": "123456:ENV-TOKEN",
 		"TR_AUTH":      "env-user:env-password",
 		"TR_URL":       "http://url-user:url-password@transmission:9091/transmission/rpc",
+		"TT_PROXY":     "socks5://proxy-user:proxy-password@proxy:1080",
 	}
 	var usage strings.Builder
 	fs := flag.NewFlagSet("test", flag.ContinueOnError)
@@ -219,7 +220,7 @@ func TestUsageDoesNotShowValuesFromEnvironment(t *testing.T) {
 	if _, err := ParseFlags(fs, []string{"-h"}, func(key string) string { return env[key] }); !errors.Is(err, flag.ErrHelp) {
 		t.Fatalf("-h returned %v, want flag.ErrHelp", err)
 	}
-	for _, value := range []string{"ENV-TOKEN", "env-user", "env-password", "url-user", "url-password"} {
+	for _, value := range []string{"ENV-TOKEN", "env-user", "env-password", "url-user", "url-password", "proxy-user", "proxy-password"} {
 		if strings.Contains(usage.String(), value) {
 			t.Errorf("usage shows %q from the environment:\n%s", value, usage.String())
 		}
@@ -267,6 +268,108 @@ func TestParseFlags_RejectsURLsThatAreNotHTTP(t *testing.T) {
 		fs := flag.NewFlagSet("test", flag.ContinueOnError)
 		if _, err := ParseFlags(fs, []string{"-token=t", "-master=12345", "-url=" + rpcURL}, func(string) string { return "" }); err != nil {
 			t.Errorf("%q refused: %v", rpcURL, err)
+		}
+	}
+}
+
+// The proxy may be of any kind net/http connects through, with a login or
+// without. It comes from -proxy, or else the config file, or else TT_PROXY,
+// and an empty -proxy= turns the others' off. -install saves it.
+func TestParseFlags_Proxy(t *testing.T) {
+	for given, want := range map[string]string{
+		"http://proxy:3128":                              "http://proxy:3128",
+		"https://alice:p%40ss%2Fw%23rd@proxy.example":    "https://alice:p%40ss%2Fw%23rd@proxy.example",
+		"socks5://alice@127.0.0.1:1080/":                 "socks5://alice@127.0.0.1:1080/",
+		"  SOCKS5H://alice:p@ss:w=rd@[2001:db8::1]:1080": "socks5h://alice:p%40ss%3Aw=rd@[2001:db8::1]:1080",
+	} {
+		fs := flag.NewFlagSet("test", flag.ContinueOnError)
+		cfg, err := ParseFlags(fs, []string{"-token=t", "-master=1", "-proxy=" + given}, func(string) string { return "" })
+		if err != nil || cfg.Proxy == nil || cfg.Proxy.String() != want {
+			t.Errorf("-proxy=%q: %v, %v; want %s", given, cfg, err, want)
+		}
+	}
+
+	path := writeConfig(t, "token = t", "master = 1", "proxy = http://file:2")
+	for _, test := range []struct {
+		args    []string
+		want    string // the proxy; none when empty
+		rewrite bool   // whether -install has something to save
+	}{
+		{[]string{"-config=" + path, "-proxy=http://flag:3"}, "http://flag:3", true},
+		{[]string{"-config=" + path, "-proxy="}, "", true},
+		{[]string{"-config=" + path}, "http://file:2", false},
+		{[]string{"-token=t", "-master=1"}, "http://environment:1", true},
+	} {
+		fs := flag.NewFlagSet("test", flag.ContinueOnError)
+		cfg, err := ParseFlags(fs, test.args, func(name string) string {
+			if name == "TT_PROXY" {
+				return " http://environment:1\n"
+			}
+			return ""
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := cfg.Settings["proxy"]; got != test.want || cfg.RewriteConfig != test.rewrite {
+			t.Errorf("%q: -install saves %q (%v), want %q (%v)", test.args, got, cfg.RewriteConfig, test.want, test.rewrite)
+		}
+		if test.want == "" && cfg.Proxy != nil || test.want != "" && (cfg.Proxy == nil || cfg.Proxy.String() != test.want) {
+			t.Errorf("%q: the proxy is %v, want %q", test.args, cfg.Proxy, test.want)
+		}
+	}
+	fs := flag.NewFlagSet("test", flag.ContinueOnError)
+	if cfg, err := ParseFlags(fs, []string{"-token=t", "-master=1"}, func(string) string { return "" }); err != nil || cfg.Proxy != nil {
+		t.Fatalf("without the setting: %v, %v", cfg, err)
+	}
+}
+
+// Anything else is refused at the start, wherever it comes from, without
+// repeating it: it may hold a password, or the start of one that a character
+// not percent-encoded made look like a host and its port.
+func TestParseFlags_RefusesOtherProxies(t *testing.T) {
+	for _, proxy := range []string{
+		"proxy:3128",
+		"alice:SECRET@proxy:3128",
+		"//alice:SECRET@proxy:3128",
+		"socks4://alice:SECRET@proxy:1080",
+		"http:alice:SECRET@proxy:3128",
+		"http://alice:SECRET@",
+		"http://alice:SECRET@:3128",
+		"http://alice:SECRET@proxy:port",
+		"http://alice:SECRET@proxy:0",
+		"http://alice:SECRET@proxy:65536",
+		"http://alice:SEC RET@proxy:3128",
+		"http://alice:SECRET%zz@proxy:3128",
+		"http://alice:1234/SECRET@proxy:3128",
+		"http://alice:1234#SECRET@proxy:3128",
+		"http://alice:1234?SECRET@proxy:3128",
+		"tg://proxy?server=proxy&port=443&secret=SECRET",
+		"https://t.me/proxy?server=proxy&port=443&secret=SECRET",
+	} {
+		path := writeConfig(t, "proxy = "+proxy)
+		for source, args := range map[string][]string{
+			"-proxy":        {"-token=t", "-master=1", "-proxy=" + proxy},
+			"TT_PROXY":      {"-token=t", "-master=1"},
+			"a config file": {"-token=t", "-master=1", "-config=" + path},
+		} {
+			var output strings.Builder
+			fs := flag.NewFlagSet("test", flag.ContinueOnError)
+			fs.SetOutput(&output)
+			_, err := ParseFlags(fs, args, func(name string) string {
+				if name == source {
+					return proxy
+				}
+				return ""
+			})
+			if err == nil || !strings.HasPrefix(err.Error(), "the proxy (-proxy, a config file, or TT_PROXY) must be ") {
+				t.Errorf("%q from %s: %v", proxy, source, err)
+				continue
+			}
+			for _, secret := range []string{"alice", "SEC", "1234"} {
+				if strings.Contains(err.Error()+output.String(), secret) {
+					t.Errorf("%q from %s: the error shows %q: %v\n%s", proxy, source, secret, err, output.String())
+				}
+			}
 		}
 	}
 }

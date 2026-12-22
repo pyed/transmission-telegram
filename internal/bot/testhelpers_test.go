@@ -41,6 +41,7 @@ type fakeTelegram struct {
 	pins          []string    // message ID and disable_notification of each pin
 	fileBytes     []byte
 	lastMessageID int
+	onUpdates     func(timeout string) // called at each getUpdates, unless nil
 
 	// answers holds bodies for a method's next calls, in order, given
 	// instead of its usual answer; calls counts each method's calls.
@@ -140,6 +141,9 @@ func newFakeTelegram(t *testing.T) *fakeTelegram {
 		case "getMyCommands":
 			_, _ = w.Write([]byte(`{"ok":true,"result":[]}`))
 		case "getUpdates":
+			if f.onUpdates != nil {
+				f.onUpdates(r.FormValue("timeout"))
+			}
 			// No updates; a moment's wait keeps polling from spinning.
 			time.Sleep(10 * time.Millisecond)
 			_, _ = w.Write([]byte(`{"ok":true,"result":[]}`))
@@ -269,6 +273,7 @@ func newTestBot(t *testing.T, api *tgbot.Bot, client *transmission.TransmissionC
 		Logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
 		State:  memoryState(t),
 
+		telegram:   TelegramClient(nil),
 		retryDelay: time.Millisecond,
 	}
 	b.registerCommands()

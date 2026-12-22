@@ -87,6 +87,9 @@ func run(ctx context.Context, cfg *config.Config, output io.Writer) error {
 	for _, warning := range cfg.Warnings {
 		logger.Warn(warning)
 	}
+	if cfg.Proxy != nil {
+		logger.Info("Reaching Telegram through a proxy", "proxy", redact.URL(cfg.Proxy.String()))
+	}
 	if cfg.Masters.Setup() {
 		logger.Warn("The only master is the placeholder 1, so the bot tells anyone who writes to it their user ID; " +
 			"restart it with yours as -master or TT_MASTERS")
@@ -143,7 +146,10 @@ func run(ctx context.Context, cfg *config.Config, output io.Writer) error {
 func checkConnections(ctx context.Context, cfg *config.Config, output io.Writer, extra ...tgbot.Option) error {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	api, err := tgbot.New(cfg.BotToken, append([]tgbot.Option{tgbot.WithSkipGetMe()}, extra...)...)
+	api, err := tgbot.New(cfg.BotToken, append([]tgbot.Option{
+		tgbot.WithSkipGetMe(),
+		tgbot.WithHTTPClient(time.Minute, bot.TelegramClient(cfg.Proxy)),
+	}, extra...)...)
 	if err != nil {
 		return fmt.Errorf("telegram: %w", err)
 	}

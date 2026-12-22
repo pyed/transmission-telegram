@@ -391,7 +391,7 @@ func TestDownloadTelegramFile(t *testing.T) {
 		}))
 		t.Cleanup(srv.Close)
 
-		data, err := downloadTelegramFile(context.Background(), srv.URL)
+		data, err := downloadTelegramFile(context.Background(), srv.Client(), srv.URL)
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
@@ -406,7 +406,7 @@ func TestDownloadTelegramFile(t *testing.T) {
 		}))
 		t.Cleanup(srv.Close)
 
-		if _, err := downloadTelegramFile(context.Background(), srv.URL); err == nil {
+		if _, err := downloadTelegramFile(context.Background(), srv.Client(), srv.URL); err == nil {
 			t.Error("expected an error for a non-200 response")
 		}
 	})
@@ -417,7 +417,7 @@ func TestDownloadTelegramFile(t *testing.T) {
 		}))
 		t.Cleanup(srv.Close)
 
-		data, err := downloadTelegramFile(context.Background(), srv.URL)
+		data, err := downloadTelegramFile(context.Background(), srv.Client(), srv.URL)
 		if err == nil {
 			t.Fatalf("expected an error for an oversize response, got %d bytes", len(data))
 		}
@@ -428,7 +428,7 @@ func TestDownloadTelegramFile(t *testing.T) {
 
 	t.Run("network error redacts token URL", func(t *testing.T) {
 		const secret = "123456:SUPER-SECRET-TOKEN"
-		_, err := downloadTelegramFile(context.Background(), "://api.telegram.org/file/bot"+secret+"/upload.torrent")
+		_, err := downloadTelegramFile(context.Background(), http.DefaultClient, "://api.telegram.org/file/bot"+secret+"/upload.torrent")
 		if err == nil {
 			t.Fatal("expected malformed download URL to fail")
 		}

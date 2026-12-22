@@ -94,6 +94,7 @@ It says where it saved the settings and where the logs are, and how to restart t
 | `-url` | `TR_URL` | Transmission RPC URL (default: `http://localhost:9091/transmission/rpc`) |
 | `-username` | `TR_AUTH` (`user:password`) | Transmission RPC username |
 | `-password` | `TR_AUTH` (`user:password`) | Transmission RPC password |
+| `-proxy` | `TT_PROXY` | Proxy to reach Telegram through, such as `socks5://user:password@proxy:1080` (default: the one in `HTTPS_PROXY`, if any; see [Behind a proxy](#behind-a-proxy)) |
 | `-config` | — | Read settings from a file (see below) |
 | `-state` | `TT_STATE` | File where the bot keeps what it remembers: where notifications go, each chat's sort order, status message and digest, which torrents were not done (default: `transmission-telegram/state.json` in the user's config directory; `/config/state.json` in the Docker image) |
 | `-logfile` | — | Send logs to a file only its owner can read, moved aside to `FILE.1` at 10 MiB (default: standard output) |
@@ -120,7 +121,14 @@ password = replace-with-the-password
 
 ### Behind a proxy
 
-Where Telegram is blocked, set the `HTTPS_PROXY` environment variable to an HTTP or SOCKS5 proxy, such as `http://user:password@proxy:3128` or `socks5://proxy:1080`, and the bot reaches Telegram through it. It still connects to Transmission directly, unless Transmission's URL starts with `https://`; then give its host in `NO_PROXY`. A service set up with `-install` needs the variable in its own environment: for systemd, a line `Environment=HTTPS_PROXY=…` under `[Service]` in `systemctl --user edit transmission-telegram`.
+Where Telegram is blocked, set `-proxy`, `TT_PROXY`, or `proxy` in the config file to an HTTP or SOCKS5 proxy, such as `http://user:password@proxy:3128` or `socks5://proxy:1080`. The bot then reaches Telegram, and nothing else, through it: it still connects to Transmission directly. `-install` saves the proxy with the other settings.
+
+- The URL starts with `http://`, `socks5://`, or `socks5h://`, or with `https://` for an HTTP proxy that is itself reached over TLS. The proxy also looks up Telegram's address, so it does not matter whether your network can.
+- In the username and password, write characters such as `/`, `#`, `?`, and `%` as `%2F`, `%23`, `%3F`, and `%25`.
+- MTProto proxies, which `tg://proxy` and `t.me/proxy` links are for, work only in Telegram apps.
+- In Docker, `localhost` is the bot's own container. A proxy on the Docker host is at `host.docker.internal`, as in the [standalone example](#standalone).
+
+Without the setting, the bot uses the proxy in the `HTTPS_PROXY` environment variable, if there is one. That one also applies to Transmission when its URL starts with `https://`, unless `NO_PROXY` names its host, and `-install` does not save it. The bot does not read `ALL_PROXY`.
 
 ---
 
@@ -365,7 +373,7 @@ The image runs as user `1000:1000`, so a directory mounted at `/config` must be 
 
 ## Security
 
-- Treat the Telegram bot token and Transmission credentials as secrets. Keep them in the environment, a config file only you can read, or a secret store, and never commit `.env` files. The bot never logs them, nor the credentials in a Transmission URL.
+- Treat the Telegram bot token, the Transmission credentials, and a proxy's password as secrets. Keep them in the environment, a config file only you can read, or a secret store, and never commit `.env` files. The bot never logs them, nor the credentials in a Transmission or proxy URL.
 - Prefer numeric Telegram user IDs in `-master`, especially for bots that can delete torrent data.
 - Keep Transmission's RPC on a trusted network, or behind access controls; never expose an endpoint without a password to the internet.
 - Buttons name torrents by ID and info-hash, so an old button never acts on another torrent that came to have its ID. Removing a torrent's data always asks first, `/deldata` included; only `/deldata <id…> confirm`, meant for scripts, deletes at once, so use it carefully.

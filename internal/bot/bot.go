@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/http"
 	"runtime/debug"
 	"strings"
 	"sync"
@@ -26,6 +27,10 @@ type Bot struct {
 	Logger *slog.Logger
 	// State is what the bot remembers across restarts.
 	State *state.Store
+
+	// telegram makes every request to Telegram: API's, and the downloads
+	// of files sent to the bot (TelegramClient).
+	telegram *http.Client
 
 	commands map[string]commandFunc
 
@@ -137,14 +142,16 @@ func New(ctx context.Context, cfg *config.Config, client *transmission.Transmiss
 	}
 
 	b := &Bot{
-		Client: client,
-		Config: cfg,
-		Logger: logger,
-		State:  store,
+		Client:   client,
+		Config:   cfg,
+		Logger:   logger,
+		State:    store,
+		telegram: TelegramClient(cfg.Proxy),
 	}
 	b.registerCommands()
 
 	opts := []tgbot.Option{
+		tgbot.WithHTTPClient(pollTimeout(cfg.Proxy), b.telegram),
 		// The library hands updates to dispatch one at a time, in order;
 		// dispatch queues them per chat and returns at once.
 		tgbot.WithNotAsyncHandlers(),

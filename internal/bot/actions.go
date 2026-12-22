@@ -10,7 +10,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"time"
 
 	tgbot "github.com/go-telegram/bot"
 	"github.com/go-telegram/bot/models"
@@ -167,7 +166,7 @@ func (b *Bot) receiveTorrent(ctx context.Context, r *request) {
 	// Telegram file URL contains the bot token, so it must never be handed
 	// to Transmission; downloading in-process keeps that credential from
 	// being disclosed to Transmission.
-	data, err := downloadTelegramFile(ctx, b.API.FileDownloadLink(file))
+	data, err := downloadTelegramFile(ctx, b.telegram, b.API.FileDownloadLink(file))
 	if err != nil {
 		b.Logger.Warn("Telegram file download failed", "error", err)
 		b.replyError(ctx, r, "receiver", err)
@@ -194,18 +193,15 @@ func (b *Bot) receiveTorrent(ctx context.Context, r *request) {
 // Telegram; real .torrent files are small, so anything bigger is rejected.
 const maxTorrentDownloadSize = 10 << 20 // 10 MiB
 
-// torrentDownloadClient has an explicit timeout for Telegram file downloads;
-// the passed context can still cancel the download earlier.
-var torrentDownloadClient = &http.Client{Timeout: 60 * time.Second}
-
-// downloadTelegramFile downloads a Telegram file by URL. The URL contains the
-// bot token, so it must only ever be requested from this process.
-func downloadTelegramFile(ctx context.Context, url string) ([]byte, error) {
+// downloadTelegramFile downloads a Telegram file by URL with client, which
+// bounds the time it takes. The URL contains the bot token, so it must only
+// ever be requested from this process.
+func downloadTelegramFile(ctx context.Context, client *http.Client, url string) ([]byte, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
 		return nil, privateDownloadError{cause: err}
 	}
-	resp, err := torrentDownloadClient.Do(req)
+	resp, err := client.Do(req)
 	if err != nil {
 		return nil, privateDownloadError{cause: err}
 	}
