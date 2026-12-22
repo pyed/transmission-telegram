@@ -8,6 +8,7 @@ import (
 	"io"
 	"log/slog"
 	"maps"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -332,6 +333,66 @@ func TestTorrentsAddedAndFinishedWhileAwayAreAnnounced(t *testing.T) {
 	// The first run, or the first after an upgrade, cannot tell old from new.
 	if got := restart(nil, known, added, seeded); len(got) != 0 {
 		t.Fatalf("the first run announced old torrents: %q", got)
+	}
+}
+
+// A successful check of an empty daemon must survive a restart, unlike a
+// first run where there is no previous check to compare with.
+func TestCompletionWhileAwayAfterEmptyCheck(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "state.json")
+	first := newWatcherTest(t)
+	store, err := state.Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Update(func(data *state.Data) { data.LastChat = 42 }); err != nil {
+		t.Fatal(err)
+	}
+	first.State = store
+	first.step()
+
+	added := downloaded(1, "First download", first.now.Add(time.Hour))
+	for restart, want := range [][]string{
+		{"✅ <b>Finished while the bot was away:</b>\n<code>1</code> First download"},
+		nil,
+	} {
+		again := newWatcherTest(t, added)
+		again.now = first.now.Add(2 * time.Hour)
+		again.State, err = state.Load(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		again.step()
+		again.step()
+		if !slices.Equal(again.texts(), want) {
+			t.Fatalf("restart %d sent %q, want %q", restart+1, again.texts(), want)
+		}
+	}
+}
+
+func TestRestartDuringVerification(t *testing.T) {
+	first := newWatcherTest(t)
+	first.step()
+	known := downloaded(1, "Already announced", first.now.Add(time.Second))
+	first.transmission.torrents = transmission.Torrents{known}
+	first.step()
+	if len(first.sent) != 1 {
+		t.Fatalf("before restart sent %q", first.texts())
+	}
+
+	added := downloaded(2, "New while away", first.now.Add(time.Second))
+	known.Status, added.Status = transmission.StatusChecking, transmission.StatusCheckPending
+	again := newWatcherTest(t, known, added)
+	again.State, again.now = first.State, first.now
+	again.step()
+	if len(again.sent) != 0 {
+		t.Fatalf("during verification sent %q", again.texts())
+	}
+	known.Status, added.Status = transmission.StatusSeeding, transmission.StatusSeeding
+	again.step()
+	again.step()
+	if want := []string{"✅ <b>Finished while the bot was away:</b>\n<code>2</code> New while away"}; !slices.Equal(again.texts(), want) {
+		t.Fatalf("sent %q, want %q", again.texts(), want)
 	}
 }
 
