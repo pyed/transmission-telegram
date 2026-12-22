@@ -35,6 +35,7 @@ named `transmission-telegram`.
 | `internal/bot/telegram.go` | Sending: HTML helpers (`esc`, `plainText`), UTF-16 lengths, chunking between lines, `fitMessage`, the `.txt` fallback, `retryTelegram`, `edit`; `send` and `sendIn` take a `state.Place`, and `sendIn` returns the place a message went to |
 | `internal/bot/migrate.go` | A group that became a supergroup: `followMigration` moves what the bot remembers (`state.Data.MoveChat`) to the new chat, which sending then uses |
 | `internal/bot/topics.go` | Groups with topics: `topicOf` (the topic a message is in, which replies go to), and `forgetGoneTopic`, which drops what was set up in a deleted topic (`state.Data.ForgetTopic`) when sending finds it gone |
+| `internal/bot/groups.go` | What counts in a group: `meantForUs`, which `handleUpdate` asks first, takes commands with their slash (`slashCommand`), links to torrents (`torrentLink`), torrent files, and text that replies to the bot (`repliesToUs`) |
 | `internal/bot/format.go` | How torrents look: `torrentLine` (lists), `torrentBlock` (head, tail, active), `torrentCard` (info), icons, sizes, rates |
 | `internal/bot/lists.go`, `info.go`, `session.go`, `settings.go`, `actions.go` | Commands by what they do |
 | `internal/bot/live.go` | Live edits of the head, tail, active, speed and info replies |
@@ -101,6 +102,9 @@ linuxserver's Transmission 4.0.6 and 4.1.3 images, pinned by digest.
   step in `TestAgainstTransmission` when it changes what Transmission does.
 - Authorization is by user: `Config.Masters.Contains(username, userID)` for
   messages, and the same check on `cb.From` for button presses.
+- In a group, `handleUpdate` ignores what is not meant for the bot
+  (`meantForUs`), whoever sends it, before anything else: no reply, no log
+  line, no `rememberChat`. In a private chat, every message is for the bot.
 - Buttons: callback data is `<verb>:<arguments>`, at most 64 bytes, and names
   a torrent by ID and fingerprint (the first 16 characters of its info-hash,
   `torrentFingerprint`), so an old button never acts on another torrent that
@@ -161,7 +165,8 @@ linuxserver's Transmission 4.0.6 and 4.1.3 images, pinned by digest.
   `editsOf`, `waitForSent`) and `newFakeTransmission`
   (`internal/bot/actions_test.go`: `torrents`, `session`, `stats`,
   `addAnswer`, `stall`; `torrent-get` honours requested IDs). `req(args...)`
-  is a command in chat 42, `message`/`messageIn` an update from master 12345.
+  is a command in chat 42, `message`/`messageIn` an update from master 12345
+  in a supergroup, where commands need their slash.
   Add a regression test with every fix, and prove new tests can fail by
   breaking the code they guard.
 - Timing-based tests use generous margins and run `-count=30` once before
@@ -209,6 +214,7 @@ linuxserver's Transmission 4.0.6 and 4.1.3 images, pinned by digest.
   parsed; callback answers to 200; callback data to 64 bytes.
 - With privacy mode on, a bot in a group sees only commands addressed to it and
   replies; with privacy mode off, or as an admin, it sees every message.
+  Service messages, such as someone being added, come in either case.
 - go-telegram/bot runs every update's handler in its own goroutine unless
   `WithNotAsyncHandlers` is set.
 - A private chat's ID is the user's ID.
@@ -222,6 +228,9 @@ linuxserver's Transmission 4.0.6 and 4.1.3 images, pinned by digest.
   `message_thread_id` goes to General; sending with 1, General's ID, fails
   with "message thread not found", as sending to a deleted topic does. A
   closed topic answers `TOPIC_CLOSED` unless the bot can manage topics.
+- In a topic, a message that replies to none has the service message that
+  created the topic (`forum_topic_created`) as its `reply_to_message`: the
+  bot's own, in a topic the bot created.
 
 ## Git and releases
 
