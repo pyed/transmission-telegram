@@ -6,7 +6,7 @@ toolchain go1.26.12
 
 require (
 	github.com/dustin/go-humanize v1.1.0
-	github.com/go-telegram/bot v1.31.0
+	github.com/go-telegram/bot v1.33.0
 	github.com/pyed/transmission v1.0.0
-	golang.org/x/sys v0.50.0
+	golang.org/x/sys v0.51.0
 )
