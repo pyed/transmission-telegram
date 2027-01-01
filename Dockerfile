@@ -20,7 +20,7 @@ RUN CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} GOARM=${TARGETVARIANT#v}
     -o /transmission-telegram . \
  && mkdir -p /rootfs/config
 
-FROM alpine:3.24
+FROM alpine:3.25
 ARG VERSION
 LABEL org.opencontainers.image.source="https://github.com/pyed/transmission-telegram" \
       org.opencontainers.image.description="Manage and monitor Transmission through Telegram" \
